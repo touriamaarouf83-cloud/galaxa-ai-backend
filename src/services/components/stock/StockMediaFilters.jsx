@@ -24,13 +24,13 @@ export default function StockMediaFilters({
         className="stock-search"
         onSubmit={(event) => {
           event.preventDefault();
-          onSearch();
+          onSearch(query);
         }}
       >
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="Search free stock media..."
+          placeholder="Search footage, photography, sound..."
         />
 
         <button type="submit">
