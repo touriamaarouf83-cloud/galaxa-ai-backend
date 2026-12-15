@@ -1,1 +1,6 @@
-
+{
+  "version": 2,
+  "generatedAt": null,
+  "items": [],
+  "notice": "Run the GitHub Actions fallback refresh workflow to generate 50 eligible assets."
+}
