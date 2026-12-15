@@ -1,255 +1,250 @@
-import { useMemo, useRef, useState } from "react";
+.galaxa-stock {
+  --bg: #101116;
+  --panel: #191b23;
+  --line: #ffffff17;
+  --muted: #a4a6b2;
+  --accent: #a78bfa;
 
-import StockMediaCard from "./StockMediaCard";
-import StockMediaFilters from "./StockMediaFilters";
-
-import {
-  searchStockProvider,
-  rankStockResults
-} from "../../services/stock";
-
-import { translateSearchQuery } from "../../services/stock/translateQuery";
-
-import fallback from "../../data/stock-fallback.json";
-
-import "./StockMediaBrowser.css";
-
-const PAGE_SIZE = 40;
-
-function matchesOrientation(item, orientation) {
-  if (orientation === "all") return true;
-
-  if (!item.width || !item.height) return false;
-
-  const ratio = item.width / item.height;
-
-  if (orientation === "landscape") {
-    return ratio >= 1.5;
-  }
-
-  if (orientation === "portrait") {
-    return ratio <= 0.75;
-  }
-
-  return true;
+  color: #f6f5fa;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 24px;
+  font-family: Inter, system-ui, sans-serif;
 }
 
-export default function StockMediaBrowser({
-  onSelectMedia,
-  pageSize = PAGE_SIZE
-}) {
-  const [input, setInput] = useState("");
-  const [query, setQuery] = useState("");
+.galaxa-stock * {
+  box-sizing: border-box;
+}
 
-  const [items, setItems] = useState([]);
+.stock-header {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 22px;
+}
 
-  const [type, setType] = useState("all");
-  const [orientation, setOrientation] = useState("all");
+.stock-header small {
+  color: var(--accent);
+  letter-spacing: 0.18em;
+  font-weight: 800;
+}
 
-  const [status, setStatus] = useState({
-    wikimedia: "idle",
-    archive: "idle",
-    nasa: "idle"
-  });
+.stock-header h2 {
+  font-size: 30px;
+  margin: 6px 0;
+}
 
-  const [loading, setLoading] = useState(false);
-  const [page, setPage] = useState(0);
-  const [offline, setOffline] = useState(false);
+.stock-header p {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+}
 
-  const searchRun = useRef(0);
+.stock-live-label {
+  font-size: 11px;
+  color: #c8baff;
+}
 
-  async function search(searchText, nextPage = 0) {
-    const searchValue = String(searchText || "").trim();
+.stock-search {
+  display: flex;
+  gap: 8px;
+  padding: 7px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+}
 
-    if (!searchValue) return;
+.stock-search input {
+  flex: 1;
+  min-width: 0;
+  background: transparent;
+  border: 0;
+  outline: 0;
+  color: white;
+  padding: 12px;
+}
 
-    const runId = ++searchRun.current;
+.galaxa-stock button {
+  cursor: pointer;
+  border: 0;
+  border-radius: 9px;
+  padding: 10px 14px;
+  background: linear-gradient(120deg, #a78bfa, #6656c8);
+  color: white;
+  font-weight: 700;
+}
 
-    setLoading(true);
-    setQuery(searchValue);
-    setOffline(false);
+.galaxa-stock button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
 
-    if (nextPage === 0) {
-      setItems([]);
+.stock-filter-row,
+.stock-filter-group,
+.stock-quick-searches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
 
-      setStatus({
-        wikimedia: "loading",
-        archive: "loading",
-        nasa: "loading"
-      });
-    }
+.stock-filter-row {
+  justify-content: space-between;
+  margin-top: 14px;
+}
 
-    try {
-      const translated = await translateSearchQuery(searchValue);
+.stock-filter-group button,
+.stock-quick-searches button {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  font-size: 11px;
+}
 
-      if (runId !== searchRun.current) return;
+.stock-filter-group button.active {
+  background: #8b75e833;
+  border: 1px solid var(--accent);
+}
 
-      const providers = ["wikimedia", "archive", "nasa"];
+.stock-filter-row select {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: white;
+  border-radius: 9px;
+  padding: 9px;
+}
 
-      await Promise.allSettled(
-        providers.map(async (provider) => {
-          try {
-            const result = await searchStockProvider(
-              provider,
-              translated.query,
-              {
-                page: provider === "nasa"
-                  ? nextPage + 1
-                  : nextPage,
-                limit: pageSize
-              }
-            );
+.stock-quick-searches {
+  margin-top: 12px;
+}
 
-            if (runId !== searchRun.current) return;
+.stock-provider-status {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin: 18px 0;
+  color: var(--muted);
+  font-size: 11px;
+  text-transform: capitalize;
+}
 
-            setItems((previous) => {
-              const combined = [
-                ...previous,
-                ...result.items
-              ];
+.stock-provider-status .status-success {
+  color: #63d6a5;
+}
 
-              const unique = [
-                ...new Map(
-                  combined.map((item) => [item.id, item])
-                ).values()
-              ];
+.stock-provider-status .status-error {
+  color: #ff8585;
+}
 
-              return rankStockResults(unique);
-            });
+.stock-provider-status .status-loading {
+  color: #eac16e;
+}
 
-            setStatus((previous) => ({
-              ...previous,
-              [provider]: "success"
-            }));
-          } catch (error) {
-            if (runId !== searchRun.current) return;
+.stock-results-count {
+  font-size: 12px;
+  color: var(--muted);
+  padding: 12px 0;
+  border-top: 1px solid var(--line);
+}
 
-            console.warn(`${provider} search failed:`, error);
-
-            setStatus((previous) => ({
-              ...previous,
-              [provider]: "error"
-            }));
-          }
-        })
-      );
-
-      if (runId !== searchRun.current) return;
-
-      setPage(nextPage);
-
-      setItems((previous) => {
-        if (previous.length > 0) {
-          return previous;
-        }
-
-        if (nextPage === 0 && fallback.items?.length) {
-          setOffline(true);
-          return fallback.items;
-        }
-
-        return previous;
-      });
-    } finally {
-      if (runId === searchRun.current) {
-        setLoading(false);
-      }
-    }
-  }
-
-  const visibleItems = useMemo(() => {
-    return items.filter((item) => {
-      const matchesType =
-        type === "all" || item.type === type;
-
-      const matchesOrientationFilter =
-        matchesOrientation(item, orientation);
-
-      return matchesType && matchesOrientationFilter;
-    });
-  }, [items, type, orientation]);
-
-  function handleSearch(value = input) {
-    setInput(value);
-    search(value, 0);
-  }
-
-  return (
-    <section className="galaxa-stock">
-      <header className="stock-header">
-        <div>
-          <small>GALAXA CREATOR ASSETS</small>
-          <h2>Stock Library</h2>
-          <p>Find your next cinematic shot.</p>
-        </div>
-
-        <span className="stock-live-label">
-          3 LIVE SOURCES
-        </span>
-      </header>
-
-      <StockMediaFilters
-        type={type}
-        setType={setType}
-        orientation={orientation}
-        setOrientation={setOrientation}
-        query={input}
-        setQuery={setInput}
-        onSearch={handleSearch}
-      />
-
-      <div className="stock-provider-status">
-        {Object.entries(status).map(([provider, state]) => (
-          <span
-            key={provider}
-            className={`status-${state}`}
-          >
-            {provider} · {state}
-          </span>
-        ))}
-      </div>
-
-      <div className="stock-results-count">
-        {visibleItems.length} assets
-
-        {query && (
-          <> for “{query}”</>
-        )}
-
-        {offline && (
-          <> · Offline fallback</>
-        )}
-      </div>
-
-      {visibleItems.length > 0 ? (
-        <div className="stock-grid">
-          {visibleItems.map((item) => (
-            <StockMediaCard
-              key={item.id}
-              item={item}
-              onSelect={onSelectMedia}
-            />
-          ))}
-        </div>
-      ) : (
-        <div className="stock-empty">
-          {loading
-            ? "Searching stock providers..."
-            : "Search or choose a category to explore."}
-        </div>
-      )}
-
-      {query && (
-        <footer className="stock-footer">
-          <button
-            type="button"
-            disabled={loading}
-            onClick={() => search(query, page + 1)}
-          >
-            {loading ? "Loading..." : "Load more"}
-          </button>
-        </footer>
-      )}
-    </section>
+.stock-grid {
+  display: grid;
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(205px, 1fr)
   );
+  gap: 14px;
+}
+
+.stock-card {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 13px;
+  overflow: hidden;
+  min-width: 0;
+}
+
+.stock-card-media {
+  aspect-ratio: 16 / 10;
+  background: #252631;
+  position: relative;
+  overflow: hidden;
+}
+
+.stock-card-media img,
+.stock-card-media video {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.stock-card-type {
+  position: absolute;
+  bottom: 8px;
+  left: 8px;
+  background: #000b;
+  padding: 4px 7px;
+  border-radius: 5px;
+  font-size: 10px;
+  text-transform: uppercase;
+}
+
+.stock-card-info {
+  padding: 11px;
+}
+
+.stock-card-info h3 {
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  margin: 0 0 7px;
+}
+
+.stock-card-info p {
+  font-size: 10px;
+  color: var(--muted);
+  margin: 0 0 8px;
+}
+
+.stock-review-warning {
+  color: #e8c27c;
+  display: block;
+  font-size: 10px;
+  margin-bottom: 8px;
+}
+
+.stock-card-info button {
+  width: 100%;
+  margin-top: 5px;
+  font-size: 11px;
+}
+
+.stock-empty {
+  text-align: center;
+  padding: 60px 10px;
+  color: var(--muted);
+}
+
+.stock-footer {
+  text-align: center;
+  padding: 20px;
+}
+
+.stock-footer button {
+  min-width: 150px;
+}
+
+@media (max-width: 600px) {
+  .galaxa-stock {
+    padding: 14px;
+  }
+
+  .stock-search {
+    flex-direction: column;
+  }
+
+  .stock-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
