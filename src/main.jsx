@@ -1,6 +1,6 @@
 import React from "react";
 import { createRoot } from "react-dom/client";
-import StockMediaBrowser from "./components/stock/StockMediaBrowser";
+import StockMediaBrowser from "./services/components/stock/StockMediaBrowser";
 
 function App() {
   return (

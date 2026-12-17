@@ -6,11 +6,11 @@ import StockMediaFilters from "./StockMediaFilters";
 import {
   searchStockProvider,
   rankStockResults
-} from "../../services/stock";
+} from "../../stock";
 
-import { translateSearchQuery } from "../../services/stock/translateQuery";
+import { translateSearchQuery } from "../../stock/translateQuery";
 
-import fallback from "../../data/stock-fallback.json";
+import fallback from "../../../data/stock-fallback.json";
 
 import "./StockMediaBrowser.css";
 

@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { GALAXA_STOCK_MIME } from "../../services/stock/dragDrop";
+import { GALAXA_STOCK_MIME } from "../../stock/dragDrop";
 
 export default function StockMediaCard({
   item,
