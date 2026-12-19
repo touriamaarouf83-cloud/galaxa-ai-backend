@@ -1,3 +1,4 @@
+
 export function normalizeMedia(item) {
   const width = Number(item.width) || null;
   const height = Number(item.height) || null;
@@ -5,31 +6,20 @@ export function normalizeMedia(item) {
   return {
     id: String(item.id || ""),
     title: String(item.title || "Untitled"),
-
     type: ["image", "video", "audio"].includes(item.type)
       ? item.type
       : "image",
-
     source: item.source || "",
     creator: item.creator || "Creator not identified",
-
     license: item.license || "Unverified",
     licenseUrl: item.licenseUrl || "",
-
     thumbnailUrl: item.thumbnailUrl || "",
     previewUrl: item.previewUrl || "",
     downloadUrl: item.downloadUrl || "",
-
     width,
     height,
-
-    aspectRatio:
-      width && height
-        ? width / height
-        : null,
-
+    aspectRatio: width && height ? width / height : null,
     attributionText: item.attributionText || "",
-
     commercialUse: item.commercialUse === true,
     needsReview: item.needsReview === true
   };
@@ -37,19 +27,17 @@ export function normalizeMedia(item) {
 
 export function rankMedia(items) {
   const licenseScore = (item) => {
-    const license = item.license + " " + item.licenseUrl;
+    const license = String(item.license || "") + " " + String(item.licenseUrl || "");
+    const normalized = license.toLowerCase();
 
-    if (/cc0|public.?domain/i.test(license)) {
-      return 400;
+    if (/cc0|public.?domain/i.test(normalized)) return 400;
+
+    if (normalized.includes("creativecommons.org/licenses/by/")) {
+      return 300;
     }
 
-if (
-  String(item.licenseUrl || "")
-    .toLowerCase()
-    .includes("creativecommons.org/licenses/by/")
-) {
-  return 300;
-}
+    return 0;
+  };
 
   const resolutionScore = (item) => {
     const pixels = (item.width || 0) * (item.height || 0);
