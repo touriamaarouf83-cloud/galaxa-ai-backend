@@ -14,3 +14,8 @@ CC0 and CC BY are recognized from license URLs. Other identified licenses remain
 Sound-effects search currently adds the sound-effects terms to the audio query. It is a search preset, not a verified classification of every result. Poly Haven assets stay separate from timeline media.
 
 Documentation: [MediaWiki Imageinfo](https://www.mediawiki.org/wiki/API:Imageinfo), [NASA API](https://images.nasa.gov/docs/images.nasa.gov_api_docs.pdf), [Internet Archive](https://archive.org/developers/), [Poly Haven API](https://api.polyhaven.com/api-docs/swagger.json), [Poly Haven terms](https://github.com/Poly-Haven/Public-API/blob/master/ToS.md), [Pixabay](https://pixabay.com/api/docs/), [Freesound](https://freesound.org/docs/api/overview.html).
+
+Pixabay's API documentation requests source attribution in search displays.
+Freesound's [API terms](https://freesound.org/docs/api/terms_of_use.html)
+restrict free API access to non-commercial use and require credit to Freesound
+and sound creators. Both integrations remain unavailable in this version.

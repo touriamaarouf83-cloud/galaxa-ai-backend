@@ -25,6 +25,14 @@ implemented. Production readiness remains incomplete.
 
 No Vercel deployment was performed as part of this work.
 
+`vercel.json` records the Vite preset, install and build commands, and `dist`
+output directory. No SPA catch-all rewrite is configured. API entry points
+live under `api/` and are intended to run as Node functions. The local route
+tests invoke these entry points over HTTP using Node; they do not verify
+Vercel's deployed routing or a live deployment. Verify those on a preview
+before release. See [Vite on Vercel](https://vercel.com/docs/frameworks/frontend/vite)
+and [Vercel Functions](https://vercel.com/docs/functions/quickstart).
+
 Galaxa Studio is a React and Vite editing workspace. The local entry point now opens the Studio editor with the existing stock browser available from the media library button.
 
 ## Run locally
