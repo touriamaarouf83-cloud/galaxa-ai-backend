@@ -6,11 +6,14 @@ export function normalizeMedia(item) {
     id: String(item.id || ""),
     title: String(item.title || "Untitled"),
 
-    type: ["image", "video", "audio"].includes(item.type)
+    type: ["image", "video", "audio", "3d"].includes(item.type)
       ? item.type
       : "image",
 
     source: item.source || "",
+    sourceUrl: item.sourceUrl || "",
+    assetFamily: item.assetFamily === "3d" ? "3d" : "media",
+    duration: Number(item.duration) || null,
     creator: item.creator || "Creator not identified",
 
     license: item.license || "Unverified",
@@ -30,8 +33,8 @@ export function normalizeMedia(item) {
 
     attributionText: item.attributionText || "",
 
-    commercialUse: item.commercialUse === true,
-    needsReview: item.needsReview === true
+    commercialUse: typeof item.commercialUse === "boolean" ? item.commercialUse : null,
+    needsReview: item.needsReview === true || !item.license || item.license === "Unverified"
   };
 }
 
@@ -43,7 +46,7 @@ export function rankMedia(items) {
       return 400;
     }
 
-    if (/creativecommons.org/licenses/by\//i.test(item.licenseUrl)) {
+    if (String(item.licenseUrl).toLowerCase().startsWith("https://creativecommons.org/licenses/by/")) {
       return 300;
     }
 
@@ -67,3 +70,4 @@ export function rankMedia(items) {
     return scoreB - scoreA;
   });
 }
+

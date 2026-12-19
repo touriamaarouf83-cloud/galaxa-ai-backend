@@ -37,7 +37,7 @@ export async function searchArchive(
       `NOT licenseurl:*by-nc* ` +
       `NOT licenseurl:*by-nd* ` +
       `NOT licenseurl:*by-sa*`,
-    rows: String(Math.min(limit, 40)),
+    rows: String(Math.min(limit, 12)),
     page: String(page + 1),
     output: "json"
   });
@@ -61,10 +61,9 @@ export async function searchArchive(
   const data = await response.json();
 
   // Limit metadata requests to avoid overwhelming the browser.
-  const documents = (data.response?.docs || []).slice(0, 12);
+  const documents = data.response?.docs || [];
 
-  const results = await Promise.all(
-    documents.map(async (document) => {
+  const results = await mapWithConcurrency(documents, 4, async (document) => {
       if (!isAllowedLicense(document.licenseurl)) {
         return null;
       }
@@ -77,7 +76,7 @@ export async function searchArchive(
       const files = metadata.files || [];
 
       const file = files.find((item) =>
-        /\.(mp4|webm|mov|jpg|jpeg|png|webp|mp3|wav|ogg)$/i.test(
+        !item.private && /\.(mp4|webm|mov|jpg|jpeg|png|webp|mp3|wav|ogg)$/i.test(
           item.name || ""
         )
       );
@@ -135,8 +134,10 @@ export async function searchArchive(
         commercialUse: true,
         needsReview: false
       };
-    })
-  );
+    });
 
   return results.filter(Boolean);
 }
+
+import { mapWithConcurrency } from "./mapWithConcurrency.js";
+

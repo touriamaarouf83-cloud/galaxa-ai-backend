@@ -181,7 +181,7 @@
 .stock-card-type {
   position: absolute;
   bottom: 8px;
-  left: 8px;
+  inset-inline-start: 8px;
   background: #000b;
   padding: 4px 7px;
   border-radius: 5px;
@@ -248,3 +248,42 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.galaxa-stock {
+  font-family: system-ui, "Segoe UI", Tahoma, sans-serif;
+  text-align: start;
+  line-height: 1.5;
+}
+
+.stock-language {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.stock-language select {
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: white;
+  padding: 8px;
+}
+
+.stock-card-info audio {
+  width: 100%;
+  margin-block: 8px;
+}
+
+.stock-card-info a {
+  display: inline-block;
+  color: var(--accent);
+  margin-block: 8px;
+}
+
+.galaxa-stock :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+

@@ -12,7 +12,7 @@ export async function searchWikimedia(
     gsrlimit: String(Math.min(limit, 50)),
     gsroffset: String(page * limit),
     prop: "imageinfo",
-    iiprop: "url|size|extmetadata",
+    iiprop: "url|size|mime|extmetadata",
     iiurlwidth: "640",
     format: "json",
     origin: "*"
@@ -86,3 +86,4 @@ export async function searchWikimedia(
     })
     .filter(Boolean);
 }
+

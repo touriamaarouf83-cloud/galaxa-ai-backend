@@ -7,7 +7,8 @@ async function getAssetFiles(manifestUrl, signal) {
     );
   }
 
-  return response.json();
+  const data = await response.json();
+  return Array.isArray(data) ? data : (data.collection?.items || []).map((item) => item.href).filter(Boolean);
 }
 
 export async function searchNASA(
@@ -33,8 +34,7 @@ export async function searchNASA(
   const data = await response.json();
   const entries = data.collection?.items || [];
 
-  return Promise.all(
-    entries.map(async (entry) => {
+  return mapWithConcurrency(entries, 4, async (entry) => {
       const metadata = entry.data?.[0] || {};
 
       const thumbnail =
@@ -85,11 +85,13 @@ export async function searchNASA(
         attributionText:
           `${title} — ${creator}. Review NASA item-specific ` +
           `credits and restrictions. ${entry.href}`,
-        commercialUse: false,
+        commercialUse: null,
         needsReview: true
       };
-    })
-  ).then((items) =>
+    }).then((items) =>
     items.filter((item) => item.thumbnailUrl && item.downloadUrl)
   );
 }
+
+import { mapWithConcurrency } from "./mapWithConcurrency.js";
+

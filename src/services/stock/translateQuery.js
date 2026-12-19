@@ -1,8 +1,14 @@
-const words = {
-  "طبيعة": "nature",
+const phrases = {
   "مناظر طبيعية": "landscape nature",
+  "مؤثرات صوتية": "sound effects",
+  "المؤثرات الصوتية": "sound effects",
+  "فيديو": "video",
+  "صور": "images",
+  "صوت": "sound",
+  "طبيعة": "nature",
   "غابة": "forest",
-  "بحر": "ocean sea",
+  "غابات": "forests",
+  "بحر": "ocean",
   "جبال": "mountains",
   "سيارة": "car",
   "سيارات": "cars",
@@ -16,61 +22,32 @@ const words = {
   "طعام": "food",
   "رياضة": "sports",
   "موسيقى": "music",
-  "مؤثرات صوتية": "sound effects",
-  "تجريدي": "abstract"
+  "تجريدي": "abstract",
+  "شروق الشمس": "sunrise",
+  "غروب الشمس": "sunset",
+  "مطر": "rain",
+  "بحر هادئ": "calm ocean"
 };
 
+function normalizeArabic(value) {
+  return value.replace(/[\u064B-\u065F\u0670ـ]/g, "")
+    .replace(/[أإآٱ]/g, "ا").replace(/ى/g, "ي");
+}
+
+const dictionary = Object.entries(phrases)
+  .map(([key, value]) => [normalizeArabic(key), value])
+  .sort(([a], [b]) => b.length - a.length);
+
+// Keep unknown words and the original query so searches always remain usable.
 export async function translateSearchQuery(input) {
-  const original = String(input || "").trim();
-
-  const key = original
-    .toLowerCase()
-    .replace(/[ًٌٍَُِّْـ]/g, "");
-
-  if (words[key]) {
-    return {
-      original,
-      translated: words[key],
-      query: words[key]
-    };
+  const original = String(input ?? "").trim();
+  if (!/\p{Script=Arabic}/u.test(original)) {
+    return { original, translated: original, query: original };
   }
-
-  try {
-    if (
-      /\p{Script=Arabic}/u.test(original) &&
-      globalThis.Translator?.create
-    ) {
-      const availability = await Translator.availability({
-        sourceLanguage: "ar",
-        targetLanguage: "en"
-      });
-
-      if (availability !== "unavailable") {
-        const translator = await Translator.create({
-          sourceLanguage: "ar",
-          targetLanguage: "en"
-        });
-
-        const translated = await translator.translate(original);
-
-        translator.destroy?.();
-
-        if (translated?.trim()) {
-          return {
-            original,
-            translated: translated.trim(),
-            query: translated.trim()
-          };
-        }
-      }
-    }
-  } catch {
-    // Fall back to the original search query.
+  let query = normalizeArabic(original);
+  for (const [phrase, translation] of dictionary) {
+    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${phrase}(?![\\p{L}\\p{N}])`, "gu");
+    query = query.replace(pattern, translation);
   }
-
-  return {
-    original,
-    translated: original,
-    query: original
-  };
+  return { original, translated: query, query };
 }
