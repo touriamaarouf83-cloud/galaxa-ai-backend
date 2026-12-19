@@ -10,7 +10,7 @@ export default function StockMediaFilters({ type, setType, orientation, setOrien
       </form>
       <div className="stock-filter-row">
         <div className="stock-filter-group">
-          {["all", "image", "video", "audio", "3d"].map((item) => (
+          {["all", "image", "video", "audio", "sfx", "3d"].map((item) => (
             <button key={item} type="button" aria-pressed={type === item}
               className={type === item ? "active" : ""} onClick={() => setType(item)}>{t[item]}</button>
           ))}

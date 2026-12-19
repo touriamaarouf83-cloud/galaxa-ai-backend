@@ -12,6 +12,7 @@ async function getJson(url, signal) {
 async function getCatalog(signal) {
   if (catalog && catalogExpires > Date.now()) return catalog;
   const response = await getJson(API + "/v2/assets", signal);
+  if (!response.data || typeof response.data !== "object") throw new Error("Invalid Poly Haven catalog");
   catalog = response.data || {};
   catalogExpires = Date.now() + 3600000;
   return catalog;
@@ -22,21 +23,33 @@ export async function searchPolyHaven(query, page = 0, limit = 40, signal) {
   const [response, assets] = await Promise.all([
     getJson(API + "/v2/search?" + params, signal), getCatalog(signal)
   ]);
-  const hits = response.data?.results || [];
+  if (!Array.isArray(response.data?.results)) throw new Error("Invalid Poly Haven search response");
+  const hits = response.data.results;
   return hits.slice(page * limit, (page + 1) * limit).flatMap(({ slug }) => {
     const asset = assets[slug];
     if (!asset || !asset.thumbnail_url) return [];
+    return [toItem(slug, asset)];
+  });
+}
+
+function toItem(slug, asset) {
     const creator = Object.keys(asset.authors || {}).join(", ");
     const sourceUrl = "https://polyhaven.com/a/" + encodeURIComponent(slug);
-    return [{
+    return {
       id: "polyhaven:" + slug, title: asset.name || slug, type: "3d", assetFamily: "3d",
+      assetKind: ["hdri", "texture", "model"][asset.type] || null,
       source: "Poly Haven", creator, license: "CC0",
       licenseUrl: "https://creativecommons.org/publicdomain/zero/1.0/",
       thumbnailUrl: asset.thumbnail_url, previewUrl: asset.thumbnail_url, sourceUrl,
       attributionText: (asset.name || slug) + " — " + (creator || "Poly Haven") + ". CC0. " + sourceUrl,
       commercialUse: true, needsReview: false
-    }];
-  });
+    };
+}
+
+export async function getPolyHavenAsset(id, signal) {
+  const slug = id.replace(/^polyhaven:/, "");
+  const response = await getJson(API + "/v2/info/" + encodeURIComponent(slug), signal);
+  return response.data?.thumbnail_url ? toItem(slug, response.data) : null;
 }
 
 export async function handlePolyHaven(req, res) {

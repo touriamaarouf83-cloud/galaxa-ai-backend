@@ -1,0 +1,125 @@
+import { searchWikimedia, getWikimediaAsset } from "../src/services/stock/wikimedia.js";
+import { searchNASA, getNASAAsset } from "../src/services/stock/nasa.js";
+import { searchArchive, getArchiveAsset } from "../src/services/stock/archive.js";
+import { normalizeMedia, rankMedia } from "../src/services/stock/normalizeMedia.js";
+import { translateSearchQuery } from "../src/services/stock/translateQuery.js";
+import { searchPolyHaven, getPolyHavenAsset } from "./polyHaven.js";
+
+const capabilities = {
+  wikimedia: ["image", "video", "audio", "sfx"],
+  nasa: ["image", "video"],
+  archive: ["image", "video", "audio", "sfx"],
+  polyhaven: ["3d"]
+};
+const adapters = {
+  wikimedia: { search: searchWikimedia, get: getWikimediaAsset },
+  nasa: { search: (q, o) => searchNASA(q, { ...o, page: o.page + 1 }), get: getNASAAsset },
+  archive: { search: searchArchive, get: getArchiveAsset },
+  polyhaven: { search: (q, o) => searchPolyHaven(q, o.page, o.limit, o.signal), get: getPolyHavenAsset }
+};
+export const PROVIDERS = Object.keys(adapters);
+export const MEDIA_TYPES = ["all", "image", "video", "audio", "sfx", "3d"];
+function setting(value, fallback, min, max) {
+  const number = Number(value);
+  return Number.isInteger(number) && number >= min && number <= max ? number : fallback;
+}
+
+export function deduplicateMedia(items) {
+  const ids = new Set(), urls = new Set();
+  return rankMedia(items).filter((item) => {
+    const url = item.downloadUrl || item.sourceUrl;
+    if (ids.has(item.id) || (url && urls.has(url))) return false;
+    ids.add(item.id);
+    if (url) urls.add(url);
+    return true;
+  });
+}
+export function createMediaEngine({ providers = adapters, translate = translateSearchQuery,
+  ttl = setting(process.env.MEDIA_CACHE_TTL_SECONDS, 600, 1, 3600) * 1000,
+  timeout = setting(process.env.MEDIA_SEARCH_TIMEOUT_MS, 12000, 1000, 30000) } = {}) {
+  const cache = new Map();
+  function cached(key) {
+    const entry = cache.get(key);
+    if (!entry || entry.expires <= Date.now()) { cache.delete(key); return null; }
+    return entry.value;
+  }
+  function remember(key, value) {
+    if (cache.size >= 256) cache.delete(cache.keys().next().value);
+    cache.set(key, { value, expires: Date.now() + ttl });
+  }
+  async function runWithDeadline(fn, signal) {
+    if (signal?.aborted) throw signal.reason || new Error("Search cancelled");
+    const controller = new AbortController();
+    const cancel = () => controller.abort(signal?.reason);
+    if (signal?.aborted) cancel();
+    else signal?.addEventListener("abort", cancel, { once: true });
+    const timer = setTimeout(() => controller.abort(new Error("Search timeout")), timeout);
+    let onAbort;
+    const aborted = new Promise((_, reject) => {
+      onAbort = () => reject(controller.signal.reason || new Error("Search cancelled"));
+      if (controller.signal.aborted) onAbort();
+      else controller.signal.addEventListener("abort", onAbort, { once: true });
+    });
+    try {
+      return await Promise.race([fn(controller.signal), aborted]);
+    } finally {
+      clearTimeout(timer);
+      controller.signal.removeEventListener("abort", onAbort);
+      signal?.removeEventListener("abort", cancel);
+    }
+  }
+  async function translateQuery(original, signal) {
+    if (!/\p{Script=Arabic}/u.test(original)) return { original, translated: original, status: "not-needed" };
+    try {
+      const result = await runWithDeadline((deadline) => translate(original, { signal: deadline }), signal);
+      const translated = typeof result === "string" ? result.trim() : result?.query?.trim();
+      if (!translated || translated === original) return { original, translated: original, status: "untranslated" };
+      return { original, translated, status: "mapped" };
+    } catch {
+      return { original, translated: original, status: "failed" };
+    }
+  }
+  async function search({ q, type = "all", page = 0, limit = 20, provider, kind, signal }) {
+    const query = await translateQuery(q, signal);
+    const selected = provider ? [provider] : Object.keys(providers);
+    const results = await Promise.all(selected.map(async (name) => {
+      if (type !== "all" && !capabilities[name]?.includes(type)) return { name, status: "skipped", items: [] };
+      const effectiveQuery = name === "wikimedia" ? query.original : query.translated;
+      const term = type === "sfx" ? effectiveQuery + " sound effects" : effectiveQuery;
+      const mediaType = type === "sfx" ? "audio" : type;
+      const key = JSON.stringify([name, term, mediaType, page, limit, kind]);
+      const hit = cached(key);
+      if (hit) return { name, status: "ok", items: hit, cached: true };
+      try {
+        const raw = await runWithDeadline((deadline) => providers[name].search(term, {
+          type: mediaType, page, limit, signal: deadline
+        }), signal);
+        if (!Array.isArray(raw)) throw new Error("Invalid provider response");
+        const items = raw.map((item) => normalizeMedia(item && { ...item, provider: name })).filter((item) => item &&
+          (mediaType === "all" || item.type === mediaType) &&
+          (!kind || item.assetKind === kind));
+        if (!raw.failures) remember(key, items);
+        return { name, status: raw.failures ? "partial" : "ok", items };
+      } catch {
+        return { name, status: "error", items: [] };
+      }
+    }));
+    return {
+      query, items: deduplicateMedia(results.flatMap((result) => result.items)),
+      providers: Object.fromEntries(results.map(({ name, status, items, cached }) =>
+        [name, { status, count: items.length, ...(cached ? { cached: true } : {}) }])),
+      pagination: { page, limit }
+    };
+  }
+  async function asset(provider, id, signal) {
+    const key = JSON.stringify(["asset", provider, id]);
+    const hit = cached(key);
+    if (hit) return hit;
+    const raw = await runWithDeadline((deadline) => providers[provider].get(id, deadline), signal);
+    const item = normalizeMedia(raw && { ...raw, provider });
+    if (item) remember(key, item);
+    return item;
+  }
+  return { search, asset };
+}
+export const mediaEngine = createMediaEngine();

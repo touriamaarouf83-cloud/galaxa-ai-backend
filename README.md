@@ -1,5 +1,30 @@
 # Galaxa Studio
 
+## Media backend
+
+The Node handlers in `api/` expose health, unified search, provider search,
+audio, 3D, and asset metadata. Shared adapters live in `src/services/stock/`
+and `server/`. See [Media API](docs/MEDIA_API.md), [Providers](docs/PROVIDERS.md),
+and [Base44 integration](BASE44_INTEGRATION.md).
+
+The public providers need no environment variables. Optional server settings
+are listed in `.env.example`. The in-memory cache is local to each instance.
+The API does not yet include application authentication, cross-origin response
+configuration, or shared traffic controls. Pixabay and Freesound are not
+implemented. Production readiness remains incomplete.
+
+### Vercel deployment after approval
+
+1. In Vercel, select the GitHub repository and the
+   `codex/galaxa-backend-production` branch for a preview deployment.
+2. Select Vite, use `npm ci` for installation and `npm run build` for the build,
+   with `dist` as the output directory. The package declares Node.js 22.
+3. After the approved preview is ready, check `/api/health` and
+   `/api/media/search?q=forest` on its actual URL. Check each provider status.
+4. Review the outstanding production requirements before any production release.
+
+No Vercel deployment was performed as part of this work.
+
 Galaxa Studio is a React and Vite editing workspace. The local entry point now opens the Studio editor with the existing stock browser available from the media library button.
 
 ## Run locally
