@@ -43,7 +43,7 @@ export function rankMedia(items) {
       return 400;
     }
 
-    if (
+   if (
   String(item.licenseUrl || "")
     .toLowerCase()
     .includes("creativecommons.org/licenses/by/")
