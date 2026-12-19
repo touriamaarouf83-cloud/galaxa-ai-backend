@@ -1,8 +1,8 @@
 # Galaxa Studio
 
-Galaxa Studio stock-media browser is a React and Vite prototype intended for embedding in an existing application. This repository does not contain the Base44 application, a full video editor, or FORGE.
+Galaxa Studio is a React and Vite editing workspace. The local entry point now opens the Studio editor with the existing stock browser available from the media library button.
 
-## Local development
+## Run locally
 
 Use Node.js 22.
 
@@ -13,41 +13,36 @@ npm test
 npm run build
 ~~~
 
-The demo keeps selected timeline media in memory. The embedding application owns persistence, editing, and project state.
+## Application structure
 
-## Integration
+- `src/main.jsx` mounts `src/studio/StudioApp.jsx`.
+- `src/studio/model.js` owns the project model, track constraints, clip operations, and undo/redo history.
+- `src/studio/Preview.jsx` synchronizes visual and audio clips with the playhead. `Timeline.jsx` renders tracks and handles clip moves and stock drops.
+- `src/studio/ClipInspector.jsx` edits clip timing and text. Local file import stores media in IndexedDB.
+- `src/studio/NovaPanel.jsx` and `tools.js` connect NOVA to explicit timeline actions. The local command interpreter supports split, remove, aspect ratio, and text. Proposed actions require a user click to apply.
+- `src/studio/services.js` provides local persistence and a configurable HTTP adapter for a host backend.
+- `src/services/components/stock/` and `src/services/stock/` remain the stock browser and provider adapters. `server/polyHaven.js` and `api/poly-haven.js` serve Poly Haven search.
 
-Import src/services/components/stock/StockMediaBrowser.jsx and its accompanying src/services/stock modules into the React application. Provide an onSelectMedia callback to add a selected item to the application's timeline. The component also emits the optional onLanguageChange callback. Set initialLanguage to en for English or leave it at ar for Arabic.
+## Host integration
 
-Drag events use the MIME type exported by dragDrop.js. Use readGalaxaStockDrop in the editor's drop handler. Generate credits from the actual timeline with buildYouTubeCredits. Poly Haven assets are displayed separately and cannot be dragged into the ordinary timeline.
+The full Base44 frontend, its authentication flow, and its backend are not present in this repository. They were not modified. The local editor saves one project and imported files in the browser's IndexedDB. It does not provide account management or cross-device storage.
 
-The Poly Haven adapter needs the /api/poly-haven server route and server/polyHaven.js. Vite provides this route in development. A static Base44 frontend needs a hosted backend and an explicit integration with that backend. This repository has no connection to Base44.
+To connect an existing host backend, pass a `services` object to `StudioApp`. The default is `localStudioServices`. `createHttpStudioServices({ baseUrl, request })` provides an HTTP client for the following host endpoints. The host supplies its own request function when needed.
 
-## Sources
+- `GET /project` returns a version 1 project or 404.
+- `PUT /project` saves the project JSON.
+- `PUT /media/:id` stores a file and `GET /media/:id` returns its bytes.
+- `POST /nova` receives `{ message, context, tools }` and returns `{ message, call }`. A call contains a registered tool `name` and optional `value`.
 
-- Wikimedia Commons uses the MediaWiki API and returns available creator and license metadata.
-- NASA uses the Images API. Item-specific rights still require review.
-- Internet Archive uses search and item metadata. Availability and license metadata vary by item.
-- Poly Haven uses its public API and a server-side application User-Agent. Its assets are CC0. Search results open their source pages until a 3D workflow exists.
-- Pixabay and Freesound are not implemented in this revision. Their APIs require credentials and a server-side integration.
+Endpoint paths are relative to `baseUrl`, which defaults to `/api/studio`. These host endpoints are not implemented here. Without an `askNova` service, NOVA uses the local command interpreter. The host owns authentication and account integration.
 
-Relevant documentation
+## Editing scope
 
-- https://www.mediawiki.org/wiki/API:Imageinfo
-- https://images.nasa.gov/docs/images.nasa.gov_api_docs.pdf
-- https://archive.org/developers/
-- https://api.polyhaven.com/api-docs/swagger.json
-- https://github.com/Poly-Haven/Public-API/blob/master/ToS.md
-- https://pixabay.com/api/docs/
-- https://freesound.org/docs/api/overview.html
+The editor supports two visual tracks, two audio tracks, one text track, clip placement and trimming, split, remove, undo/redo, aspect ratios, local media, stock selection and timeline credits. It provides browser preview. Export, rendering, effects, transitions, collaborative editing, and project lists are not implemented.
 
-## Deployment preparation
+## Stock media
 
-Vite builds the frontend with npm run build into dist. The api/poly-haven.js handler is intended for Vercel's Node.js runtime. Configure Node.js 22 when creating a future project, and verify the route with a preview deployment before connecting the frontend. A static preview alone does not serve the API route.
+Wikimedia Commons, Internet Archive, NASA, and Poly Haven are available. NASA rights require item review. Poly Haven assets open their source pages and remain separate from timeline media. Pixabay and Freesound are not implemented. Search availability and licensing metadata depend on each provider.
 
-No Vercel project has been connected or deployed. Before production use, complete the credentialed providers, validate live provider behavior and item licensing, connect the editor and Base44, and configure the future deployment's environment variables for any required credentials. Never place provider credentials in browser code.
-
-## Limitations
-
-Arabic search uses a small local phrase dictionary and preserves unknown words. Search results depend on upstream availability and metadata. The demo timeline is not a multitrack editor and does not persist across reloads. The existing fallback catalog is empty.
+The Poly Haven route runs in Vite development and is structured as a Vercel Node handler. A static preview does not serve that route. No deployment or Base44 connection is configured.
 
