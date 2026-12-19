@@ -43,9 +43,13 @@ export function rankMedia(items) {
       return 400;
     }
 
-    if (/creativecommons.org/licenses/by\//i.test(item.licenseUrl)) {
-      return 300;
-    }
+    if (
+  String(item.licenseUrl || "")
+    .toLowerCase()
+    .includes("creativecommons.org/licenses/by/")
+) {
+  return 300;
+}
 
     return 0;
   };
