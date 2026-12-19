@@ -1,95 +1,43 @@
-async function getAssetFiles(manifestUrl, signal) {
-  const response = await fetch(manifestUrl, { signal });
-
-  if (!response.ok) {
-    throw new Error(
-      `NASA asset manifest HTTP ${response.status}`
-    );
-  }
-
-  return response.json();
+import { mapWithConcurrency } from "./mapWithConcurrency.js";
+import { getJson } from "./providerUtils.js";
+const API = "https://images-api.nasa.gov";
+async function resolveItem(entry, signal) {
+  const metadata = entry.data?.[0] || {};
+  if (!entry.href) return null;
+  const manifest = await getJson(entry.href, signal);
+  const files = (Array.isArray(manifest) ? manifest : (manifest.collection?.items || []).map((item) => item.href))
+    .filter((url) => typeof url === "string").map((url) => url.replace("http://images-assets.nasa.gov/", "https://images-assets.nasa.gov/"));
+  const type = metadata.media_type === "video" ? "video" : metadata.media_type === "image" ? "image"
+    : files.some((url) => /\.mp4(?:\?|$)/i.test(url)) ? "video"
+    : files.some((url) => /\.(jpg|jpeg|png|webp)(?:\?|$)/i.test(url)) ? "image" : null;
+  if (!type) return null;
+  const file = files.find((url) => type === "video" ? /\.mp4(?:\?|$)/i.test(url) : /\.(jpg|jpeg|png|webp)(?:\?|$)/i.test(url));
+  if (!file) return null;
+  const thumbnail = entry.links?.find((link) => link.rel === "preview")?.href ||
+    files.find((url) => /~(thum|smal|med)e?d?\./i.test(url)) || (type === "image" ? file : "");
+  const title = metadata.title || metadata.nasa_id || "NASA media";
+  const creator = metadata.photographer || metadata.center || "";
+  const sourceUrl = metadata.nasa_id ? "https://images.nasa.gov/details/" + encodeURIComponent(metadata.nasa_id) : "";
+  return {
+    id: "nasa:" + (metadata.nasa_id || entry.href), title, type, source: "NASA", sourceUrl, creator,
+    license: "NASA usage policy — review item credits",
+    licenseUrl: "https://www.nasa.gov/nasa-brand-center/images-and-media/",
+    thumbnailUrl: thumbnail, previewUrl: type === "video" ? file : thumbnail || file, downloadUrl: file,
+    commercialUse: null, needsReview: true,
+    attributionText: [title, creator, "Review NASA item-specific credits and restrictions", sourceUrl].filter(Boolean).join(" — ")
+  };
 }
-
-export async function searchNASA(
-  query,
-  { page = 1, limit = 40, signal } = {}
-) {
-  const params = new URLSearchParams({
-    q: query,
-    page: String(page),
-    page_size: String(Math.min(limit, 40)),
-    media_type: "image,video"
-  });
-
-  const response = await fetch(
-    `https://images-api.nasa.gov/search?${params}`,
-    { signal }
-  );
-
-  if (!response.ok) {
-    throw new Error(`NASA HTTP ${response.status}`);
-  }
-
-  const data = await response.json();
-  const entries = data.collection?.items || [];
-
-  return Promise.all(
-    entries.map(async (entry) => {
-      const metadata = entry.data?.[0] || {};
-
-      const thumbnail =
-        entry.links?.find((link) => link.rel === "preview")?.href || "";
-
-      const type =
-        metadata.media_type === "video"
-          ? "video"
-          : "image";
-
-      let fileUrl = "";
-
-      try {
-        const files = await getAssetFiles(entry.href, signal);
-
-        if (type === "video") {
-          fileUrl =
-            files.find((url) => /\.mp4($|\?)/i.test(url)) || "";
-        } else {
-          fileUrl =
-            files.find((url) => /\.(jpg|jpeg|png|webp)($|\?)/i.test(url)) ||
-            "";
-        }
-      } catch {
-        // Do not invent a media URL if the asset cannot be resolved.
-      }
-
-      const title = metadata.title || "NASA media";
-      const creator =
-        metadata.photographer || metadata.center || "NASA";
-
-      return {
-        id: `nasa:${metadata.nasa_id || entry.href}`,
-        title,
-        type,
-        source: "NASA",
-        creator,
-        license: "NASA usage policy — review item credits",
-        licenseUrl:
-          "https://www.nasa.gov/nasa-brand-center/images-and-media/",
-        thumbnailUrl: thumbnail,
-        previewUrl: type === "video"
-          ? fileUrl
-          : fileUrl || thumbnail,
-        downloadUrl: fileUrl,
-        width: null,
-        height: null,
-        attributionText:
-          `${title} — ${creator}. Review NASA item-specific ` +
-          `credits and restrictions. ${entry.href}`,
-        commercialUse: false,
-        needsReview: true
-      };
-    })
-  ).then((items) =>
-    items.filter((item) => item.thumbnailUrl && item.downloadUrl)
-  );
+export async function getNASAAsset(id, signal) {
+  const nasaId = id.replace(/^nasa:/, "");
+  const location = await getJson(API + "/metadata/" + encodeURIComponent(nasaId), signal);
+  if (!location.location) return null;
+  const metadata = await getJson(location.location, signal);
+  return resolveItem({ data: [{ ...metadata, nasa_id: nasaId }], href: API + "/asset/" + encodeURIComponent(nasaId) }, signal);
+}
+export async function searchNASA(query, { page = 1, limit = 40, signal, type = "all" } = {}) {
+  const params = new URLSearchParams({ q: query, page: String(page), page_size: String(Math.min(limit, 40)),
+    media_type: ["image", "video"].includes(type) ? type : "image,video" });
+  const data = await getJson(API + "/search?" + params, signal);
+  if (!Array.isArray(data.collection?.items)) throw new Error("Invalid NASA search response");
+  return mapWithConcurrency(data.collection.items, 4, (entry) => resolveItem(entry, signal));
 }

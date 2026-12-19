@@ -1,142 +1,53 @@
-const API = "https://archive.org/advancedsearch.php";
+import { mapWithConcurrency } from "./mapWithConcurrency.js";
+import { ccLicense, durationSeconds, getJson } from "./providerUtils.js";
 
-function isAllowedLicense(url) {
-  const value = (url || "").toLowerCase();
-
-  if (/by-nc|by-nd|by-sa/.test(value)) {
-    return false;
-  }
-
-  return (
-    /publicdomain|licenses\/by\//.test(value) ||
-    /zero/.test(value)
-  );
+const extensions = { image: /\.(jpe?g|png|webp)$/i, video: /\.(mp4|webm|mov)$/i, audio: /\.(mp3|wav|ogg|flac)$/i };
+function fileType(name) {
+  return Object.keys(extensions).find((type) => extensions[type].test(name || "")) || null;
 }
-
-async function getMetadata(identifier, signal) {
-  const response = await fetch(
-    `https://archive.org/metadata/${encodeURIComponent(identifier)}`,
-    { signal }
-  );
-
-  if (!response.ok) {
-    throw new Error(`Archive metadata HTTP ${response.status}`);
-  }
-
-  return response.json();
+function available(file) {
+  return file && file.private !== true && file.private !== "true" && fileType(file.name);
 }
-
-export async function searchArchive(
-  query,
-  { page = 0, limit = 40, signal } = {}
-) {
+function toItem(document, file) {
+  const type = fileType(file.name);
+  const rights = ccLicense(document.licenseurl);
+  const creator = Array.isArray(document.creator) ? document.creator.join(", ") : document.creator || "";
+  const title = document.title || document.identifier;
+  const sourceUrl = "https://archive.org/details/" + encodeURIComponent(document.identifier);
+  const filename = file.name.split("/").map(encodeURIComponent).join("/");
+  const url = "https://archive.org/download/" + encodeURIComponent(document.identifier) + "/" + filename;
+  return {
+    id: "archive:" + document.identifier + ":" + file.name, title, type, source: "Internet Archive", sourceUrl,
+    creator, ...rights, ...(rights.license === "CC BY" && !creator ? { commercialUse: null, needsReview: true } : {}),
+    thumbnailUrl: type === "image" ? url : "https://archive.org/services/img/" + encodeURIComponent(document.identifier),
+    previewUrl: url, downloadUrl: url, width: Number(file.width) || null, height: Number(file.height) || null,
+    duration: durationSeconds(file.length), format: file.format || null,
+    attributionText: [title, creator, rights.license, sourceUrl].filter(Boolean).join(" — ")
+  };
+}
+export async function getArchiveAsset(id, signal) {
+  const raw = id.replace(/^archive:/, "");
+  const separator = raw.indexOf(":");
+  if (separator < 1) return null;
+  const identifier = raw.slice(0, separator), filename = raw.slice(separator + 1);
+  const data = await getJson("https://archive.org/metadata/" + encodeURIComponent(identifier), signal);
+  const file = (Array.isArray(data.files) ? data.files : []).find((entry) => entry.name === filename && available(entry));
+  return file && data.metadata ? toItem({ ...data.metadata, identifier }, file) : null;
+}
+export async function searchArchive(query, { page = 0, limit = 40, signal, type = "all" } = {}) {
+  const rows = Math.min(limit, 12);
   const params = new URLSearchParams({
-    q:
-      `(${query}) AND ` +
-      `(licenseurl:*creativecommons.org* OR licenseurl:*publicdomain*) ` +
-      `NOT licenseurl:*by-nc* ` +
-      `NOT licenseurl:*by-nd* ` +
-      `NOT licenseurl:*by-sa*`,
-    rows: String(Math.min(limit, 40)),
-    page: String(page + 1),
-    output: "json"
+    q: "(" + query + ")" + (type === "audio" || type === "video" || type === "image" ? " AND mediatype:" + type : ""),
+    rows: String(rows), page: String(page + 1), output: "json"
   });
-
-  for (const field of [
-    "identifier",
-    "title",
-    "creator",
-    "licenseurl",
-    "mediatype"
-  ]) {
-    params.append("fl[]", field);
-  }
-
-  const response = await fetch(`${API}?${params}`, { signal });
-
-  if (!response.ok) {
-    throw new Error(`Archive HTTP ${response.status}`);
-  }
-
-  const data = await response.json();
-
-  // Limit metadata requests to avoid overwhelming the browser.
-  const documents = (data.response?.docs || []).slice(0, 12);
-
-  const results = await Promise.all(
-    documents.map(async (document) => {
-      if (!isAllowedLicense(document.licenseurl)) {
-        return null;
-      }
-
-      const metadata = await getMetadata(
-        document.identifier,
-        signal
-      );
-
-      const files = metadata.files || [];
-
-      const file = files.find((item) =>
-        /\.(mp4|webm|mov|jpg|jpeg|png|webp|mp3|wav|ogg)$/i.test(
-          item.name || ""
-        )
-      );
-
-      if (!file) return null;
-
-      const filename = file.name;
-
-      const encodedFilename = filename
-        .split("/")
-        .map(encodeURIComponent)
-        .join("/");
-
-      const mediaUrl =
-        `https://archive.org/download/` +
-        `${encodeURIComponent(document.identifier)}/` +
-        encodedFilename;
-
-      const type = /\.(mp4|webm|mov)$/i.test(filename)
-        ? "video"
-        : /\.(mp3|wav|ogg)$/i.test(filename)
-          ? "audio"
-          : "image";
-
-      const creator = Array.isArray(document.creator)
-        ? document.creator.join(", ")
-        : document.creator || "Unknown";
-
-      const license = /publicdomain/i.test(document.licenseurl)
-        ? "Public Domain"
-        : /zero/i.test(document.licenseurl)
-          ? "CC0"
-          : "CC BY";
-
-      const title = document.title || document.identifier;
-
-      return {
-        id: `archive:${document.identifier}:${filename}`,
-        title,
-        type,
-        source: "Internet Archive",
-        creator,
-        license,
-        licenseUrl: document.licenseurl,
-        thumbnailUrl:
-          `https://archive.org/services/img/` +
-          encodeURIComponent(document.identifier),
-        previewUrl: mediaUrl,
-        downloadUrl: mediaUrl,
-        width: Number(file.width) || null,
-        height: Number(file.height) || null,
-        attributionText:
-          `${title} — ${creator}. ${license}. ` +
-          `https://archive.org/details/${document.identifier}`,
-        commercialUse: true,
-        needsReview: false
-      };
-    })
-  );
-
-  return results.filter(Boolean);
+  for (const field of ["identifier", "title", "creator", "licenseurl", "mediatype"]) params.append("fl[]", field);
+  const data = await getJson("https://archive.org/advancedsearch.php?" + params, signal);
+  if (!Array.isArray(data.response?.docs)) throw new Error("Invalid Archive search response");
+  return mapWithConcurrency(data.response.docs, 4, async (document) => {
+    if (!document.identifier) return null;
+    const metadata = await getJson("https://archive.org/metadata/" + encodeURIComponent(document.identifier), signal);
+    const file = (Array.isArray(metadata.files) ? metadata.files : []).find((entry) =>
+      available(entry) && (type === "all" || fileType(entry.name) === type));
+    return file ? toItem({ ...metadata.metadata, ...document }, file) : null;
+  });
 }

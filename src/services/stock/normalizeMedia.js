@@ -1,58 +1,31 @@
+import { licenseCategory } from "./licenseCategory.js";
 
+function positive(value) {
+  const number = Number(value);
+  return Number.isFinite(number) && number > 0 ? number : null;
+}
 export function normalizeMedia(item) {
-  const width = Number(item.width) || null;
-  const height = Number(item.height) || null;
-
+  if (!item || typeof item !== "object" || !item.id || !["image", "video", "audio", "3d"].includes(item.type)) return null;
+  const width = positive(item.width), height = positive(item.height);
   return {
-    id: String(item.id || ""),
-    title: String(item.title || "Untitled"),
-    type: ["image", "video", "audio"].includes(item.type)
-      ? item.type
-      : "image",
-    source: item.source || "",
-    creator: item.creator || "Creator not identified",
-    license: item.license || "Unverified",
-    licenseUrl: item.licenseUrl || "",
-    thumbnailUrl: item.thumbnailUrl || "",
-    previewUrl: item.previewUrl || "",
-    downloadUrl: item.downloadUrl || "",
-    width,
-    height,
-    aspectRatio: width && height ? width / height : null,
-    attributionText: item.attributionText || "",
-    commercialUse: item.commercialUse === true,
-    needsReview: item.needsReview === true
+    id: String(item.id), title: String(item.title || "Untitled"), type: item.type,
+    provider: item.provider || null, source: String(item.source || ""), sourceUrl: String(item.sourceUrl || ""),
+    assetFamily: item.type === "3d" ? "3d" : "media", assetKind: item.assetKind || null,
+    creator: String(item.creator || ""), license: String(item.license || "Unverified"),
+    licenseUrl: String(item.licenseUrl || ""), thumbnailUrl: String(item.thumbnailUrl || ""),
+    previewUrl: String(item.previewUrl || ""), downloadUrl: String(item.downloadUrl || ""),
+    width, height, duration: positive(item.duration), format: item.format || null,
+    aspectRatio: width && height ? width / height : null, attributionText: String(item.attributionText || ""),
+    commercialUse: typeof item.commercialUse === "boolean" ? item.commercialUse : null,
+    needsReview: item.needsReview !== false || !item.license
   };
 }
-
 export function rankMedia(items) {
-  const licenseScore = (item) => {
-    const license = String(item.license || "") + " " + String(item.licenseUrl || "");
-    const normalized = license.toLowerCase();
-
-    if (/cc0|public.?domain/i.test(normalized)) return 400;
-
-    if (normalized.includes("creativecommons.org/licenses/by/")) {
-      return 300;
-    }
-
-    return 0;
-  };
-
-  const resolutionScore = (item) => {
-    const pixels = (item.width || 0) * (item.height || 0);
-
-    if (pixels >= 8294400) return 300;
-    if (pixels >= 2073600) return 200;
-    if (pixels >= 921600) return 100;
-
-    return 0;
-  };
-
+  const pixels = (item) => (item.width || 0) * (item.height || 0);
+  const licenseRank = (item) => ({ cc0: 3, pd: 3, by: 2, review: 0 })[licenseCategory({ ...item, needsReview: false })]
+    || (item.licenseUrl && item.license !== "Unverified" ? 1 : 0);
   return [...items].sort((a, b) => {
-    const scoreA = licenseScore(a) + resolutionScore(a);
-    const scoreB = licenseScore(b) + resolutionScore(b);
-
-    return scoreB - scoreA;
+    const tier = (item) => pixels(item) >= 8294400 ? 3 : pixels(item) >= 2073600 ? 2 : pixels(item) >= 921600 ? 1 : 0;
+    return tier(b) - tier(a) || licenseRank(b) - licenseRank(a) || pixels(b) - pixels(a);
   });
 }
