@@ -116,7 +116,7 @@ export default function StudioApp({ services: overrides }) {
       start: start ?? nextStart(current, target), duration: length }, true);
   }
   function selectStock(media, trackId, start) {
-    if (media.assetFamily === "3d") return;
+    if (media.assetFamily === "3d" || !media.downloadUrl) return;
     insertAsset({ id: media.id, type: media.type, title: media.title, duration: media.duration,
       url: media.downloadUrl || media.previewUrl, storage: "remote", attributionText: media.attributionText,
       creator: media.creator, source: media.source, license: media.license }, trackId, start);

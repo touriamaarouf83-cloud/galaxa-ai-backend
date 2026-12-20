@@ -1,6 +1,7 @@
 import React from "react";
+import { STOCK_PRESETS } from "../../stock/presets.js";
 
-export default function StockMediaFilters({ type, setType, orientation, setOrientation, license, setLicense, query, setQuery, onSearch, t }) {
+export default function StockMediaFilters({ type, setType, orientation, setOrientation, license, setLicense, query, setQuery, onSearch, onPreset, language, t }) {
   return (
     <div className="stock-filters">
       <form className="stock-search" onSubmit={(event) => { event.preventDefault(); onSearch(query); }}>
@@ -29,8 +30,8 @@ export default function StockMediaFilters({ type, setType, orientation, setOrien
         </select>
       </div>
       <div className="stock-quick-searches">
-        {t.quick.map((item) => (
-          <button type="button" key={item} onClick={() => { setQuery(item); onSearch(item); }}>{item}</button>
+        {STOCK_PRESETS.map((preset) => (
+          <button type="button" key={preset.id} onClick={() => onPreset(preset)}>{preset[language] || preset.en}</button>
         ))}
       </div>
     </div>

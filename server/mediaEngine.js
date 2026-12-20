@@ -1,39 +1,43 @@
 import { searchWikimedia, getWikimediaAsset } from "../src/services/stock/wikimedia.js";
 import { searchNASA, getNASAAsset } from "../src/services/stock/nasa.js";
 import { searchArchive, getArchiveAsset } from "../src/services/stock/archive.js";
-import { normalizeMedia, rankMedia } from "../src/services/stock/normalizeMedia.js";
+import { normalizeMedia, deduplicateMedia } from "../src/services/stock/normalizeMedia.js";
+export { deduplicateMedia } from "../src/services/stock/normalizeMedia.js";
 import { translateSearchQuery } from "../src/services/stock/translateQuery.js";
 import { searchPolyHaven, getPolyHavenAsset } from "./polyHaven.js";
+import { searchPixabay, getPixabayAsset, pixabayAvailable } from "./pixabay.js";
+import { searchFreesound, getFreesoundAsset, freesoundAvailable } from "./freesound.js";
 
 const capabilities = {
   wikimedia: ["image", "video", "audio", "sfx"],
   nasa: ["image", "video"],
   archive: ["image", "video", "audio", "sfx"],
-  polyhaven: ["3d"]
+  polyhaven: ["3d"],
+  pixabay: ["image", "video"],
+  freesound: ["audio", "sfx"]
 };
 const adapters = {
   wikimedia: { search: searchWikimedia, get: getWikimediaAsset },
   nasa: { search: (q, o) => searchNASA(q, { ...o, page: o.page + 1 }), get: getNASAAsset },
   archive: { search: searchArchive, get: getArchiveAsset },
-  polyhaven: { search: (q, o) => searchPolyHaven(q, o.page, o.limit, o.signal), get: getPolyHavenAsset }
+  polyhaven: { search: (q, o) => searchPolyHaven(q, o.page, o.limit, o.signal), get: getPolyHavenAsset },
+  pixabay: { search: searchPixabay, get: getPixabayAsset, available: pixabayAvailable },
+  freesound: { search: searchFreesound, get: getFreesoundAsset, available: freesoundAvailable }
 };
 export const PROVIDERS = Object.keys(adapters);
 export const MEDIA_TYPES = ["all", "image", "video", "audio", "sfx", "3d"];
+export class ProviderUnavailableError extends Error {}
+export function providerConfiguration() {
+  return Object.fromEntries(PROVIDERS.map((name) => [name, {
+    status: adapters[name].available && !adapters[name].available() ? "unavailable" : "configured",
+    types: capabilities[name]
+  }]));
+}
 function setting(value, fallback, min, max) {
   const number = Number(value);
   return Number.isInteger(number) && number >= min && number <= max ? number : fallback;
 }
 
-export function deduplicateMedia(items) {
-  const ids = new Set(), urls = new Set();
-  return rankMedia(items).filter((item) => {
-    const url = item.downloadUrl || item.sourceUrl;
-    if (ids.has(item.id) || (url && urls.has(url))) return false;
-    ids.add(item.id);
-    if (url) urls.add(url);
-    return true;
-  });
-}
 export function createMediaEngine({ providers = adapters, translate = translateSearchQuery,
   ttl = setting(process.env.MEDIA_CACHE_TTL_SECONDS, 600, 1, 3600) * 1000,
   timeout = setting(process.env.MEDIA_SEARCH_TIMEOUT_MS, 12000, 1000, 30000) } = {}) {
@@ -84,6 +88,7 @@ export function createMediaEngine({ providers = adapters, translate = translateS
     const selected = provider ? [provider] : Object.keys(providers);
     const results = await Promise.all(selected.map(async (name) => {
       if (type !== "all" && !capabilities[name]?.includes(type)) return { name, status: "skipped", items: [] };
+      if (providers[name].available && !providers[name].available()) return { name, status: "unavailable", items: [] };
       const effectiveQuery = name === "wikimedia" ? query.original : query.translated;
       const term = type === "sfx" ? effectiveQuery + " sound effects" : effectiveQuery;
       const mediaType = type === "sfx" ? "audio" : type;
@@ -112,6 +117,7 @@ export function createMediaEngine({ providers = adapters, translate = translateS
     };
   }
   async function asset(provider, id, signal) {
+    if (providers[provider].available && !providers[provider].available()) throw new ProviderUnavailableError();
     const key = JSON.stringify(["asset", provider, id]);
     const hit = cached(key);
     if (hit) return hit;

@@ -1,12 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import StockMediaCard from "./StockMediaCard";
 import StockMediaFilters from "./StockMediaFilters";
-import { searchStockProvider, rankStockResults } from "../../stock";
+import { searchStockProvider, deduplicateMedia } from "../../stock";
 import { stockMessages } from "../../stock/messages";
 import { licenseCategory } from "../../stock/licenseCategory";
 import "./StockMediaBrowser.css";
 
-const PROVIDERS = ["wikimedia", "archive", "nasa", "polyhaven"];
+const PROVIDERS = ["wikimedia", "archive", "nasa", "polyhaven", "pixabay", "freesound"];
 
 function matchesOrientation(item, orientation) {
   if (orientation === "all") return true;
@@ -49,11 +49,9 @@ export default function StockMediaBrowser({ onSelectMedia, onLanguageChange, pag
           });
           if (controller.signal.aborted) return;
           setTranslation(result.query);
-          setItems((previous) => rankStockResults([...new Map(
-            [...previous, ...result.items].map((item) => [item.id, item])
-          ).values()]));
+          setItems((previous) => deduplicateMedia([...previous, ...result.items]));
           const status = result.providers?.[provider]?.status;
-          setStatus((previous) => ({ ...previous, [provider]: status === "partial" || status === "skipped" ? status : "success" }));
+          setStatus((previous) => ({ ...previous, [provider]: ["partial", "skipped", "unavailable"].includes(status) ? status : "success" }));
         } catch {
           if (!controller.signal.aborted) setStatus((previous) => ({ ...previous, [provider]: "error" }));
         }
@@ -89,6 +87,11 @@ export default function StockMediaBrowser({ onSelectMedia, onLanguageChange, pag
       }} orientation={orientation}
         license={license} setLicense={setLicense}
         setOrientation={setOrientation} query={input} setQuery={setInput}
+        language={language} onPreset={(preset) => {
+          setInput(preset.query);
+          setType(preset.type);
+          void search(preset.query, 0, preset.type);
+        }}
         onSearch={(value) => search(value)} t={t} />
       {query && <div className="stock-provider-status" aria-live="polite">
         {PROVIDERS.map((id) => <span key={id} className={"status-" + status[id]}>

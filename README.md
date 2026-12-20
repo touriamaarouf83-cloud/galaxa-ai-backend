@@ -10,8 +10,8 @@ and [Base44 integration](BASE44_INTEGRATION.md).
 The public providers need no environment variables. Optional server settings
 are listed in `.env.example`. The in-memory cache is local to each instance.
 The API does not yet include application authentication, cross-origin response
-configuration, or shared traffic controls. Pixabay and Freesound are not
-implemented. Production readiness remains incomplete.
+configuration, or shared traffic controls. Production readiness remains incomplete.
+See [Architecture](docs/ARCHITECTURE.md) for the application boundaries.
 
 ### Vercel deployment after approval
 
@@ -75,7 +75,16 @@ The editor supports two visual tracks, two audio tracks, one text track, clip pl
 
 ## Stock media
 
-Wikimedia Commons, Internet Archive, NASA, and Poly Haven are available. NASA rights require item review. Poly Haven assets open their source pages and remain separate from timeline media. Pixabay and Freesound are not implemented. Search availability and licensing metadata depend on each provider.
+Wikimedia Commons, Internet Archive, NASA, and Poly Haven are available. NASA rights require item review. Poly Haven assets open their source pages and remain separate from timeline media. Pixabay and Freesound support optional configuration. Search availability and licensing metadata depend on each provider.
+
+## NOVA service
+
+`server/novaService.js` implements a configurable Groq/Google generation service
+that returns proposed editor actions. It accepts `GROQ_API_KEY` and
+`GOOGLE_AI_API_KEY` in the server environment. Model defaults and generation
+settings are in the module. Missing configuration returns `unavailable`.
+The service is not exposed as a public endpoint. Live provider calls have not
+been verified with real credentials. The editor retains its local commands.
 
 The Poly Haven route runs in Vite development and is structured as a Vercel Node handler. A static preview does not serve that route. No deployment or Base44 connection is configured.
 

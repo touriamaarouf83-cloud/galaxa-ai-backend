@@ -8,12 +8,15 @@ Base URL is the deployed origin, for example `https://<project>.vercel.app`. No 
 | --- | --- | --- |
 | GET | `/api/health` | None |
 | GET | `/api/media/search` | `q` required, `type`, `page`, `limit`, `kind` optional |
+| GET | `/api/media/images` | `q`, `page`, `limit` |
+| GET | `/api/media/videos` | `q`, `page`, `limit` |
+| GET | `/api/media/providers` | None, returns configuration status and supported types |
 | GET | `/api/media/providers/:provider` | Same search parameters |
 | GET | `/api/media/audio` | `q`, optional `type=sfx`, `page`, `limit` |
 | GET | `/api/media/3d` | `q`, optional `kind`, `page`, `limit` |
 | GET | `/api/media/asset` | `provider` and `id` from a search result |
 
-`type` accepts `all`, `image`, `video`, `audio`, `sfx`, or `3d`. `kind` accepts `hdri`, `texture`, or `model` for 3D. Providers are `wikimedia`, `nasa`, `archive`, and `polyhaven`. Page numbers start at zero. Limits range from 1 to 40. Archive returns at most 12 search documents per page. Filtering and unavailable metadata may reduce the result count.
+`type` accepts `all`, `image`, `video`, `audio`, `sfx`, or `3d`. `kind` accepts `hdri`, `texture`, or `model` for 3D. Providers are `wikimedia`, `nasa`, `archive`, `polyhaven`, `pixabay`, and `freesound`. Page numbers start at zero. Limits range from 1 to 40. Archive returns at most 12 search documents per page. Filtering and unavailable metadata may reduce the result count.
 
 ## Examples
 
@@ -41,3 +44,9 @@ Asset lookup returns `{ "data": <item> }`. Errors use `{ "error": { "code": "inv
 Arabic queries retain the original text. The default translator maps a limited local phrase dictionary. Status is `not-needed`, `mapped`, `untranslated`, or `failed`. A custom translator can be supplied to `createMediaEngine({ translate })`; it receives the original string and an options object containing a cancellation signal.
 
 Search caches are bounded and local to each running instance. They are not shared across Vercel instances. The legacy `/api/poly-haven` endpoint remains available.
+
+Provider status can also be `unavailable` when optional configuration is absent.
+The provider configuration endpoint reports `configured` or `unavailable`.
+It does not verify upstream connectivity. Pixabay images and Freesound sounds
+may have previews without an original download URL. Open the source page to
+obtain the original under the applicable terms.
