@@ -13,7 +13,7 @@ export default function StockMediaCard({ item, onSelect, t }) {
     if (video) { video.pause(); video.currentTime = 0; }
   }
   return (
-    <article className="stock-card" draggable={item.assetFamily !== "3d"} onDragStart={handleDragStart}
+    <article className="stock-card" draggable={item.assetFamily !== "3d" && Boolean(item.downloadUrl)} onDragStart={handleDragStart}
       onMouseEnter={() => videoRef.current?.play().catch(() => {})} onMouseLeave={stopVideo}>
       <div className="stock-card-media">
         {item.type === "video" && item.previewUrl ? (
@@ -29,8 +29,8 @@ export default function StockMediaCard({ item, onSelect, t }) {
           ? <audio controls autoPlay src={item.previewUrl} preload="none" />
           : <button type="button" onClick={() => setAudioOpen(true)}>{t.preview}</button>)}
         {item.source === "Poly Haven" && <small>Powered by Poly Haven</small>}
-        {item.assetFamily === "3d" && item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noreferrer">{t.source}</a>}
-        {onSelect && item.assetFamily !== "3d" && <button type="button" onClick={() => onSelect(item)}>{t.add}</button>}
+        {(item.assetFamily === "3d" || !item.downloadUrl || item.source === "Pixabay") && item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noreferrer">{t.source}</a>}
+        {onSelect && item.assetFamily !== "3d" && item.downloadUrl && <button type="button" onClick={() => onSelect(item)}>{t.add}</button>}
       </div>
     </article>
   );

@@ -1,4 +1,4 @@
-import { MEDIA_TYPES, PROVIDERS, mediaEngine } from "./mediaEngine.js";
+import { MEDIA_TYPES, PROVIDERS, ProviderUnavailableError, mediaEngine, providerConfiguration } from "./mediaEngine.js";
 
 function integer(value, fallback, min, max) {
   if (value == null) return fallback;
@@ -14,6 +14,8 @@ export async function mediaResponse(method, requestUrl, { engine = mediaEngine, 
   if (method !== "GET") return error(405, "method_not_allowed", "Use GET.");
   if (path === "/api/health" || path === "/api/media/health")
     return { status: 200, body: { data: { status: "ok", service: "galaxa-media" } } };
+  if (path === "/api/media/providers")
+    return { status: 200, body: { data: { providers: providerConfiguration() } } };
   if (path === "/api/media/asset") {
     const provider = url.searchParams.get("provider"), id = url.searchParams.get("id")?.trim();
     if (!PROVIDERS.includes(provider) || !id || id.length > 500)
@@ -21,11 +23,16 @@ export async function mediaResponse(method, requestUrl, { engine = mediaEngine, 
     try {
       const item = await engine.asset(provider, id, signal);
       return item ? { status: 200, body: { data: item } } : error(404, "not_found", "Asset not found.");
-    } catch { return error(502, "provider_error", "Asset metadata is unavailable."); }
+    } catch (cause) {
+      if (cause instanceof ProviderUnavailableError) return error(503, "provider_unavailable", "Provider is not configured.");
+      return error(502, "provider_error", "Asset metadata is unavailable.");
+    }
   }
   let provider;
   let type = url.searchParams.get("type") || "all";
-  if (path === "/api/media/audio") type = url.searchParams.get("type") === "sfx" ? "sfx" : "audio";
+  if (path === "/api/media/images") type = "image";
+  else if (path === "/api/media/videos") type = "video";
+  else if (path === "/api/media/audio") type = url.searchParams.get("type") === "sfx" ? "sfx" : "audio";
   else if (path === "/api/media/3d") type = "3d";
   else if (path.startsWith("/api/media/providers/")) provider = path.slice("/api/media/providers/".length);
   else if (path !== "/api/media/search") return error(404, "not_found", "Endpoint not found.");

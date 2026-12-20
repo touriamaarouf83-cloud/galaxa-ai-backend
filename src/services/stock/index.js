@@ -1,4 +1,5 @@
 import { rankMedia } from "./normalizeMedia.js";
+export { deduplicateMedia } from "./normalizeMedia.js";
 
 export async function searchStockProvider(providerId, query, options = {}) {
   const params = new URLSearchParams({ q: query, page: String(options.page ?? 0),
@@ -12,7 +13,7 @@ export async function searchStockProvider(providerId, query, options = {}) {
   return { items: payload.data.items, query: payload.data.query, providers: payload.data.providers };
 }
 export function searchStockMedia(query, options = {}) {
-  return Promise.allSettled(["wikimedia", "archive", "nasa", "polyhaven"].map(async (provider) => ({
+  return Promise.allSettled(["wikimedia", "archive", "nasa", "polyhaven", "pixabay", "freesound"].map(async (provider) => ({
     provider, ...(await searchStockProvider(provider, query, options))
   })));
 }
