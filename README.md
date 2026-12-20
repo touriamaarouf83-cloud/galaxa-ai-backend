@@ -1,6 +1,7 @@
 # Galaxa Studio
 
 For deployment settings and media route checks, see [Vercel deployment](docs/VERCEL_DEPLOYMENT.md).
+For the backend-only Cloudflare entry point, see [Worker deployment](docs/WORKER_DEPLOYMENT.md).
 
 ## Media backend
 
