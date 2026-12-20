@@ -1,3 +1,4 @@
+
 {
   "name": "galaxa-studio",
   "private": true,
@@ -21,7 +22,7 @@
   },
   "devDependencies": {
     "@vitejs/plugin-react": "^4.3.4",
-    "vite": "^5.4.14",
+    "vite": "^6.0.0",
     "wrangler": "4.176.0"
   }
 }
