@@ -3,5 +3,9 @@
   "framework": "vite",
   "installCommand": "npm ci",
   "buildCommand": "npm run build",
-  "outputDirectory": "dist"
+  "outputDirectory": "dist",
+  "rewrites": [
+    { "source": "/api/media/providers/:provider", "destination": "/api/media?galaxaRoute=providers&galaxaProvider=:provider" },
+    { "source": "/api/media/:route", "destination": "/api/media?galaxaRoute=:route" }
+  ]
 }

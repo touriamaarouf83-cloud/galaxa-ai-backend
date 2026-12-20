@@ -1,5 +1,7 @@
 # Galaxa Studio
 
+For deployment settings and media route checks, see [Vercel deployment](docs/VERCEL_DEPLOYMENT.md).
+
 ## Media backend
 
 The Node handlers in `api/` expose health, unified search, provider search,
