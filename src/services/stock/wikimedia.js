@@ -1,5 +1,13 @@
-import { ccLicense, getJson } from "./providerUtils.js";
+import { ccLicense } from "./providerUtils.js";
 const API = "https://commons.wikimedia.org/w/api.php";
+async function getJson(url, signal) {
+  const response = await fetch(url, {
+    signal,
+    headers: { "User-Agent": "GalaxaStudio/1.0 (https://github.com/touriamaarouf83-cloud/galaxa-ai-backend; media search)" }
+  });
+  if (!response.ok) throw new Error("Wikimedia HTTP " + response.status);
+  return response.json();
+}
 function toItem(page) {
   const image = page?.imageinfo?.[0];
   if (!image?.url || !page.pageid) return null;

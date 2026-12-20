@@ -16,11 +16,14 @@ function setKey(t, name) {
 }
 
 test("Wikimedia maps file metadata", async (t) => {
-  t.mock.method(globalThis, "fetch", async () => json({ query: { pages: { 1: {
+  t.mock.method(globalThis, "fetch", async (_url, options) => {
+    assert.match(options.headers["User-Agent"], /^GalaxaStudio\//);
+    return json({ query: { pages: { 1: {
     pageid: 1, title: "File:Moon", imageinfo: [{ url: "https://example.test/moon.jpg", mime: "image/jpeg",
       descriptionurl: "https://example.test/source", extmetadata: { Artist: { value: "Artist" },
         LicenseUrl: { value: "https://creativecommons.org/publicdomain/zero/1.0/" } } }]
-  } } } }));
+  } } } });
+  });
   const [item] = await searchWikimedia("moon");
   assert.equal(item.license, "CC0");
   assert.equal(item.creator, "Artist");
