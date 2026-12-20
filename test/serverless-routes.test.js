@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import health from "../api/health.js";
-import media from "../api/media/[...path].js";
+import media from "../api/media.js";
+import { resolveMediaUrl } from "../server/mediaRouting.js";
 import polyHaven from "../api/poly-haven.js";
 
 test("Node function entry points respond with JSON at their API paths", async (t) => {
@@ -31,4 +32,10 @@ test("Node function entry points respond with JSON at their API paths", async (t
     assert.equal(response.status, status, path);
     assert.ok((await response.json())[field], path);
   }
+});
+
+test("Vercel rewrite parameters preserve media paths and search parameters", () => {
+  assert.equal(resolveMediaUrl("/api/media?galaxaRoute=audio&q=rain&limit=2"), "/api/media/audio?q=rain&limit=2");
+  assert.equal(resolveMediaUrl("/api/media?galaxaRoute=providers&galaxaProvider=nasa&q=moon"), "/api/media/providers/nasa?q=moon");
+  assert.equal(resolveMediaUrl("/api/media/search?q=forest"), "/api/media/search?q=forest");
 });
