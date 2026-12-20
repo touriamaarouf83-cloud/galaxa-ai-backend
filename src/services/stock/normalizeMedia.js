@@ -22,10 +22,22 @@ export function normalizeMedia(item) {
 }
 export function rankMedia(items) {
   const pixels = (item) => (item.width || 0) * (item.height || 0);
-  const licenseRank = (item) => ({ cc0: 3, pd: 3, by: 2, review: 0 })[licenseCategory({ ...item, needsReview: false })]
-    || (item.licenseUrl && item.license !== "Unverified" ? 1 : 0);
+  const licenseRank = (item) => item.needsReview ? 0
+    : ({ cc0: 3, pd: 3, by: 2, review: 0 })[licenseCategory(item)]
+      || (item.licenseUrl && item.license !== "Unverified" ? 1 : 0);
   return [...items].sort((a, b) => {
     const tier = (item) => pixels(item) >= 8294400 ? 3 : pixels(item) >= 2073600 ? 2 : pixels(item) >= 921600 ? 1 : 0;
     return tier(b) - tier(a) || licenseRank(b) - licenseRank(a) || pixels(b) - pixels(a);
+  });
+}
+
+export function deduplicateMedia(items) {
+  const ids = new Set(), urls = new Set();
+  return rankMedia(items).filter((item) => {
+    const url = item.downloadUrl || item.sourceUrl;
+    if (ids.has(item.id) || (url && urls.has(url))) return false;
+    ids.add(item.id);
+    if (url) urls.add(url);
+    return true;
   });
 }
