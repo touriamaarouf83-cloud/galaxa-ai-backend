@@ -7,9 +7,11 @@ root as the project directory. Use the Vite preset, Node.js 22.x, install comman
 `api/`; the static Vite output is separate. The two rewrites send media requests
 to `api/media.js`. Health and the legacy Poly Haven route have their own entries.
 
-The repository has no Wrangler configuration, Cloudflare Vite plugin, or
-Wrangler deployment script. A Wrangler deployment error therefore cannot be
-attributed to a tracked configuration here without the external build log.
+The repository also includes an explicit backend-only Wrangler entry point in
+`wrangler.jsonc`. It serves the media API and does not publish the Vite frontend.
+The Cloudflare build log showed Vite building successfully, followed by Wrangler
+trying to auto-configure Vite 5 as a Worker. The explicit entry point avoids
+that automatic configuration. Vercel continues to use `vercel.json`.
 Choose the Vercel project for this repository for deployment. The GitHub
 integration can create a preview from the development branch. Verify JSON from
 `/api/health`, `/api/media/providers`, and `/api/media/search?q=moon` on the

@@ -52,23 +52,25 @@ export async function getPolyHavenAsset(id, signal) {
   return response.data?.thumbnail_url ? toItem(slug, response.data) : null;
 }
 
-export async function handlePolyHaven(req, res) {
-  const url = new URL(req.url, "http://localhost");
+export async function polyHavenResponse(method, requestUrl) {
+  const url = new URL(requestUrl, "http://localhost");
   const query = (url.searchParams.get("q") || "").trim().slice(0, 100);
   const page = Math.max(0, Math.min(9, Number.parseInt(url.searchParams.get("page"), 10) || 0));
   const limit = Math.max(1, Math.min(40, Number.parseInt(url.searchParams.get("limit"), 10) || 40));
-  if (req.method !== "GET" || !query) {
-    res.statusCode = 400;
-    res.end(JSON.stringify({ error: "A search query is required" }));
-    return;
+  if (method !== "GET" || !query) {
+    return { status: 400, body: { error: "A search query is required" } };
   }
   try {
     const items = await searchPolyHaven(query, page, limit, AbortSignal.timeout(10000));
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ items }));
+    return { status: 200, body: { items } };
   } catch {
-    res.statusCode = 502;
-    res.setHeader("Content-Type", "application/json; charset=utf-8");
-    res.end(JSON.stringify({ error: "Poly Haven search unavailable" }));
+    return { status: 502, body: { error: "Poly Haven search unavailable" } };
   }
+}
+
+export async function handlePolyHaven(req, res) {
+  const result = await polyHavenResponse(req.method, req.url);
+  res.statusCode = result.status;
+  res.setHeader("Content-Type", "application/json; charset=utf-8");
+  res.end(JSON.stringify(result.body));
 }
