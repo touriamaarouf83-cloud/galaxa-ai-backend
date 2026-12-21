@@ -15,8 +15,14 @@ Vite frontend as a Worker build. The deploy script explicitly selects
 Use Node.js 22 and `npm ci` for installation. The existing Vite `npm run build`
 is for the frontend deployment on Vercel; it is not required to deploy this
 Worker. `npm run worker:check` bundles the Worker without publishing it.
-Wrangler is pinned as a project dependency in `package.json` and
-`package-lock.json`.
+Wrangler is pinned as a production dependency in `package.json` and
+`package-lock.json`, so it is available even when the build environment omits
+development dependencies.
+
+If the deploy log reports that root-level `wrangler.jsonc` is missing, verify
+the Cloudflare project's repository, selected branch/commit, and root directory.
+The file is tracked at the repository root on `main`; do not create a second
+configuration to compensate for a build using a different checkout or root.
 
 After a deployment, check `/api/health`, `/api/media/providers`, and
 `/api/media/search?q=moon` on the Worker URL. Optional Pixabay and Freesound
