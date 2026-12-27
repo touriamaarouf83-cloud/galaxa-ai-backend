@@ -1,6 +1,16 @@
 import { ccLicense } from "../src/services/stock/providerUtils.js";
+import { discoverEnvironmentKeys } from "./envKeys.js";
+import { hasSharedRedis, reserveFreesoundQuota, setFreesoundCooldown } from "./sharedRedis.js";
 const API = "https://freesound.org/apiv2/";
-export const freesoundAvailable = () => Boolean(process.env.FREESOUND_API_KEY);
+const production = (env) => env.NODE_ENV === "production" || env.VERCEL === "1";
+
+export function discoverFreesoundKey(env) {
+  return discoverEnvironmentKeys(env, "FREESOUND_API_KEY", 0)[0] || null;
+}
+export function freesoundAvailable(env = process.env) {
+  return Boolean(discoverFreesoundKey(env)) &&
+    (!production(env) || (env.FREESOUND_COMMERCIAL_USE_APPROVED === "true" && hasSharedRedis(env)));
+}
 
 function item(sound) {
   if (!sound?.id || !sound.url) return null;
@@ -14,9 +24,20 @@ function item(sound) {
     attributionText: [sound.name, creator, "Freesound", rights.license, sound.url].filter(Boolean).join(" — ") };
 }
 async function get(path, signal) {
-  const key = process.env.FREESOUND_API_KEY;
-  if (!key) throw new Error("Freesound unavailable");
-  const response = await fetch(API + path, { signal, headers: { Authorization: "Token " + key } });
+  const env = process.env;
+  const key = discoverFreesoundKey(env);
+  if (!key || (production(env) && !freesoundAvailable(env))) throw new Error("Freesound unavailable");
+  if (!await reserveFreesoundQuota(env)) throw new Error("Freesound rate limit reached");
+  const response = await fetch(API + path, { signal, headers: { Authorization: "Token " + env[key.name].trim() } });
+  if (response.status === 429) {
+    const retryAfter = response.headers.get("retry-after");
+    const seconds = Number(retryAfter);
+    const date = Date.parse(retryAfter || "");
+    await setFreesoundCooldown(env, Number.isFinite(seconds) && seconds >= 0
+      ? Date.now() + seconds * 1000
+      : Number.isFinite(date) ? date : Date.now() + 60000);
+    throw new Error("Freesound rate limit reached");
+  }
   if (!response.ok) throw new Error("Freesound unavailable");
   return response.json();
 }

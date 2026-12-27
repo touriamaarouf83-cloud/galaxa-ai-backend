@@ -3,7 +3,9 @@ import { rankMedia } from "./normalizeMedia.js";
 export async function searchStockProvider(providerId, query, options = {}) {
   const params = new URLSearchParams({ q: query, page: String(options.page ?? 0),
     limit: String(options.limit ?? 40), type: options.type || "all" });
-  const baseUrl = (options.baseUrl || "/api/media").replace(/\/$/, "");
+  const configuredBase = import.meta.env?.VITE_MEDIA_API_BASE_URL;
+  const localBase = import.meta.env?.DEV ? "/api/media" : "https://galaxa-ai-backend.vercel.app/api/media";
+  const baseUrl = (options.baseUrl || configuredBase || localBase).replace(/\/$/, "");
   const response = await (options.request || fetch)(baseUrl + "/providers/" + encodeURIComponent(providerId) + "?" + params,
     { signal: options.signal });
   if (!response.ok) throw new Error("Media search HTTP " + response.status);

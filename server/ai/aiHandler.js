@@ -1,0 +1,84 @@
+import { configuredProviderCounts } from "./keyRegistry.js";
+import { getCachedAI, saveCachedAI } from "./aiCache.js";
+import { allowedOrigin, authorized, requestId } from "./security.js";
+import { PROVIDERS, providerStatus, routeAI } from "./providerRouter.js";
+
+const LIMIT = 256_000;
+const jsonError = (code, status, headers = {}) => Response.json(
+  { error: { code } },
+  { status, headers: { "cache-control": "no-store", ...headers } }
+);
+const corsHeaders = (origin, id) => ({
+  ...(origin ? { "access-control-allow-origin": origin, vary: "Origin" } : {}),
+  "access-control-allow-methods": "GET, POST, OPTIONS",
+  "access-control-allow-headers": "content-type, authorization, x-request-id",
+  "access-control-expose-headers": "x-request-id",
+  "x-request-id": id
+});
+
+function validateInput(value, streamPath) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  if (value.provider != null && !PROVIDERS.includes(value.provider)) return null;
+  if (value.model != null && (typeof value.model !== "string" || !value.model.trim() || value.model.length > 160)) return null;
+  if (value.model && !value.provider) return null;
+  const hasPrompt = typeof value.prompt === "string" && value.prompt.trim().length > 0 && value.prompt.length <= 200_000;
+  const messagesValid = Array.isArray(value.messages) && value.messages.length > 0 && value.messages.length <= 100 &&
+    value.messages.every((message) => message && ["system", "user", "assistant"].includes(message.role) &&
+      typeof message.content === "string" && message.content.length <= 200_000);
+  if (!hasPrompt && !messagesValid) return null;
+  if (value.temperature !== undefined && (!Number.isFinite(value.temperature) || value.temperature < 0 || value.temperature > 2)) return null;
+  if (value.max_tokens !== undefined && (!Number.isInteger(value.max_tokens) || value.max_tokens < 1 || value.max_tokens > 8192)) return null;
+  if (value.cache !== undefined && typeof value.cache !== "boolean") return null;
+  if (value.cacheScope !== undefined && value.cacheScope !== "public") return null;
+  return { ...value, stream: streamPath || value.stream === true };
+}
+
+export async function handleAI(request, env) {
+  const origin = allowedOrigin(request, env);
+  const id = requestId(request);
+  const headers = corsHeaders(origin || null, id);
+  if (origin === false) return jsonError("origin_not_allowed", 403, { "x-request-id": id });
+  if (request.method === "OPTIONS") return new Response(null, { status: 204, headers });
+  const url = new URL(request.url);
+  if (url.pathname === "/api/ai/health" && request.method === "GET")
+    return Response.json({ status: "ok", service: "galaxa-ai" }, { headers });
+  if (url.pathname === "/api/ai/providers" && request.method === "GET")
+    return Response.json({ providers: providerStatus(env), configuredKeys: configuredProviderCounts(env) }, { headers });
+  const streamPath = url.pathname === "/api/ai/stream";
+  if (!["/api/ai/generate", "/api/ai/chat", "/api/ai/stream"].includes(url.pathname) || request.method !== "POST")
+    return jsonError("not_found", 404, { "x-request-id": id });
+  if (!authorized(request, env)) return jsonError("unauthorized", 401, { "x-request-id": id });
+  const length = Number(request.headers.get("content-length") || 0);
+  if (length > LIMIT) return jsonError("payload_too_large", 413, { "x-request-id": id });
+  let raw;
+  try {
+    raw = await request.arrayBuffer();
+    if (raw.byteLength > LIMIT) return jsonError("payload_too_large", 413, { "x-request-id": id });
+  } catch { return jsonError("invalid_request", 400, { "x-request-id": id }); }
+  let parsed;
+  try { parsed = JSON.parse(new TextDecoder().decode(raw)); }
+  catch { return jsonError("invalid_request", 400, { "x-request-id": id }); }
+  const input = validateInput(parsed, streamPath);
+  if (!input) return jsonError("invalid_request", 400, { "x-request-id": id });
+
+  let cache;
+  try {
+    cache = await getCachedAI(env, input);
+    if (cache?.value) return Response.json(cache.value, { headers: { ...headers, "cache-control": "no-store", "x-ai-cache": "hit" } });
+    const routed = await routeAI(input, env, request.signal);
+    if (routed.error) return jsonError(routed.error, routed.status, { "x-request-id": id });
+    if (input.stream) {
+      if (!routed.stream) return jsonError("stream_unavailable", 502, { "x-request-id": id });
+      return new Response(routed.stream, { headers: {
+        ...headers, "content-type": "text/event-stream; charset=utf-8",
+        "cache-control": "no-cache, no-transform", connection: "keep-alive",
+        "x-ai-provider": routed.provider, "x-ai-model": routed.model
+      } });
+    }
+    await saveCachedAI(env, cache, routed.result);
+    return Response.json(routed.result, { headers: { ...headers, "cache-control": "no-store", "x-ai-cache": "miss" } });
+  } catch (error) {
+    if (error?.message === "AI_QUOTA_BINDING_MISSING") return jsonError("quota_storage_unavailable", 503, { "x-request-id": id });
+    return jsonError("service_unavailable", 503, { "x-request-id": id });
+  }
+}

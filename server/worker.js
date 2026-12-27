@@ -1,10 +1,14 @@
+import { handleAI } from "./ai/aiHandler.js";
 import { mediaResponse } from "./mediaHandler.js";
 import { polyHavenResponse } from "./polyHaven.js";
 
-// The Worker serves the media API only. Vite's dist directory is not bundled.
+export { AIQuota } from "./ai/quotaDurableObject.js";
+
+// Keep the legacy media routes until the Vercel production migration is verified.
 export default {
-  async fetch(request) {
+  async fetch(request, env) {
     const url = new URL(request.url);
+    if (url.pathname.startsWith("/api/ai/")) return handleAI(request, env);
     const result = url.pathname === "/api/poly-haven"
       ? await polyHavenResponse(request.method, request.url)
       : await mediaResponse(request.method, request.url, { signal: request.signal });

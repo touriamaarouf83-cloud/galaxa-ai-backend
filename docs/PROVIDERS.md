@@ -6,8 +6,8 @@
 | NASA Images | Images, video | Uses search and asset manifests. Review each item's credits and restrictions. |
 | Internet Archive | Images, video, audio | Uses search and item metadata. Files and license information vary by item. |
 | Poly Haven | HDRIs, textures, models | Uses the public API with a Galaxa Studio User-Agent. Assets are CC0. The interface displays source attribution. |
-| Pixabay | Not implemented | Requires a provider integration and credentials. |
-| Freesound | Not implemented | Requires a provider integration and credentials. |
+| Pixabay | Images, video | Requires server-side API credentials and shared Redis in production. Search cache TTL is 24 hours; results are previews, not permanent asset imports. |
+| Freesound | Audio, sound effects | Uses only the base application key. Production commercial use is disabled unless separately approved and enabled. |
 
 CC0 and CC BY are recognized from license URLs. Other identified licenses remain marked for review. Public Domain marks and NASA items also require review. A CC BY result without a creator is marked for review. These fields do not replace checking the original item.
 
@@ -18,4 +18,5 @@ Documentation: [MediaWiki Imageinfo](https://www.mediawiki.org/wiki/API:Imageinf
 Pixabay's API documentation requests source attribution in search displays.
 Freesound's [API terms](https://freesound.org/docs/api/terms_of_use.html)
 restrict free API access to non-commercial use and require credit to Freesound
-and sound creators. Both integrations remain unavailable in this version.
+and sound creators. See the Media API and deployment documentation for
+production controls.
