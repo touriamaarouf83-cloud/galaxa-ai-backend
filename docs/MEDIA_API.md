@@ -1,6 +1,7 @@
 # Media API
 
-Base URL is the deployed origin, for example `https://<project>.vercel.app`. No deployment URL is configured. Responses use JSON.
+The production library base URL is `https://galaxa-ai-backend.vercel.app`.
+Responses use JSON.
 
 ## Endpoints
 
@@ -13,7 +14,11 @@ Base URL is the deployed origin, for example `https://<project>.vercel.app`. No 
 | GET | `/api/media/3d` | `q`, optional `kind`, `page`, `limit` |
 | GET | `/api/media/asset` | `provider` and `id` from a search result |
 
-`type` accepts `all`, `image`, `video`, `audio`, `sfx`, or `3d`. `kind` accepts `hdri`, `texture`, or `model` for 3D. Providers are `wikimedia`, `nasa`, `archive`, and `polyhaven`. Page numbers start at zero. Limits range from 1 to 40. Archive returns at most 12 search documents per page. Filtering and unavailable metadata may reduce the result count.
+`type` accepts `all`, `image`, `video`, `audio`, `sfx`, or `3d`. `kind` accepts
+`hdri`, `texture`, or `model` for 3D. Providers are `wikimedia`, `nasa`,
+`archive`, `polyhaven`, `pixabay`, and `freesound`. Page numbers start at zero.
+Limits range from 1 to 40. Archive returns at most 12 search documents per
+page. Filtering and unavailable metadata may reduce the result count.
 
 ## Examples
 
@@ -40,4 +45,15 @@ Asset lookup returns `{ "data": <item> }`. Errors use `{ "error": { "code": "inv
 
 Arabic queries retain the original text. The default translator maps a limited local phrase dictionary. Status is `not-needed`, `mapped`, `untranslated`, or `failed`. A custom translator can be supplied to `createMediaEngine({ translate })`; it receives the original string and an options object containing a cancellation signal.
 
-Search caches are bounded and local to each running instance. They are not shared across Vercel instances. The legacy `/api/poly-haven` endpoint remains available.
+The general search cache is bounded and local to each function instance.
+Pixabay's upstream search response cache uses Upstash Redis in production with
+a 24-hour TTL and hashed cache keys. Production Pixabay requests fail closed
+when shared Redis is unavailable. Pixabay previews are not permanently stored,
+and its `downloadUrl` is intentionally empty. This API does not implement a
+permanent Pixabay asset-import flow. The legacy `/api/poly-haven` endpoint
+remains available.
+
+Freesound uses only `FREESOUND_API_KEY`; suffixed keys are deliberately ignored.
+Production Freesound access requires `FREESOUND_COMMERCIAL_USE_APPROVED=true`
+and shared Redis request accounting. The default is false. Preserve creator
+attribution and each sound's actual license.
