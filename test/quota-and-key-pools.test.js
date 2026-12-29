@@ -72,7 +72,8 @@ test("Pixabay cache is retained for at least 24 hours", async () => {
     now: () => now,
     fetcher: async () => {
       calls++;
-      return Response.json({ hits: [{ id: calls, pageURL: "https://example.test/source", tags: "forest" }] });
+      return Response.json({ hits: [{ id: calls, pageURL: "https://example.test/source", tags: "forest",
+        webformatURL: "https://example.test/forest.jpg" }] });
     }
   });
   await client.searchPixabay("forest", { type: "image" });

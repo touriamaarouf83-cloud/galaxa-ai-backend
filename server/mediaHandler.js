@@ -47,6 +47,8 @@ export async function mediaResponse(method, requestUrl, { engine = mediaEngine, 
     const data = await engine.search({ q, type, page, limit, provider, kind, signal });
     if (provider && data.providers[provider]?.status === "error")
       return error(502, "provider_error", "Media provider is unavailable.");
+    if (provider && data.providers[provider]?.status === "unavailable")
+      return error(503, "provider_unavailable", "Provider is not configured.");
     return { status: 200, body: { data } };
   } catch { return error(502, "search_error", "Media search is unavailable."); }
 }

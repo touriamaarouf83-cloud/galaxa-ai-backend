@@ -10,7 +10,7 @@ function available(file) {
 }
 function toItem(document, file) {
   const type = fileType(file.name);
-  const rights = ccLicense(document.licenseurl);
+  const rights = ccLicense(file.licenseurl || document.licenseurl);
   const creator = Array.isArray(document.creator) ? document.creator.join(", ") : document.creator || "";
   const title = document.title || document.identifier;
   const sourceUrl = "https://archive.org/details/" + encodeURIComponent(document.identifier);

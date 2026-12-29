@@ -46,7 +46,10 @@ export async function searchFreesound(q, { page = 0, limit = 20, signal } = {}) 
   const params = new URLSearchParams({ query: q, page: String(page + 1), page_size: String(limit), fields });
   const data = await get("search/?" + params, signal);
   if (!Array.isArray(data.results)) throw new Error("Invalid Freesound response");
-  return data.results.map(item).filter(Boolean);
+  const mapped = data.results.map(item);
+  const items = mapped.filter(Boolean);
+  Object.defineProperty(items, "failures", { value: mapped.filter((entry) => !entry).length });
+  return items;
 }
 export async function getFreesoundAsset(id, signal) {
   const match = /^freesound:(\d+)$/.exec(id);

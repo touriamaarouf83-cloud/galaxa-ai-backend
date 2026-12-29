@@ -6,7 +6,7 @@ import { stockMessages } from "../../stock/messages";
 import { licenseCategory } from "../../stock/licenseCategory";
 import "./StockMediaBrowser.css";
 
-const PROVIDERS = ["wikimedia", "archive", "nasa", "polyhaven"];
+const PROVIDERS = ["wikimedia", "archive", "nasa", "polyhaven", "pixabay", "freesound"];
 
 function matchesOrientation(item, orientation) {
   if (orientation === "all") return true;

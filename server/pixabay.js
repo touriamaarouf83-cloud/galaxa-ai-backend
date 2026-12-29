@@ -1,30 +1,10 @@
-import { createHash, randomUUID } from "node:crypto";
+import { createMediaCache } from "./mediaCache.js";
 import { discoverEnvironmentKeys } from "./envKeys.js";
 import { hasSharedRedis, redisCommand } from "./sharedRedis.js";
 
 const API = "https://pixabay.com/api/";
-const CACHE_TTL_SECONDS = 86400;
-const CACHE_TTL_MS = CACHE_TTL_SECONDS * 1000;
 const RATE_KEY = "galaxa:pixabay:rate:v1";
-
-function digest(value) { return createHash("sha256").update(value).digest("hex"); }
 function production(env) { return env.NODE_ENV === "production" || env.VERCEL === "1"; }
-const delay = (ms, signal) => new Promise((resolve, reject) => {
-  const finish = () => {
-    signal?.removeEventListener("abort", abort);
-    resolve();
-  };
-  const timer = setTimeout(finish, ms);
-  const abort = () => {
-    clearTimeout(timer);
-    signal?.removeEventListener("abort", abort);
-    reject(signal.reason || new Error("PIXABAY_SEARCH_CANCELLED"));
-  };
-  if (!signal) return;
-  if (signal.aborted) abort();
-  else signal.addEventListener("abort", abort, { once: true });
-});
-
 export function discoverPixabayKeys(env) {
   return discoverEnvironmentKeys(env, "PIXABAY_API_KEY", 20);
 }
@@ -53,27 +33,6 @@ export function parsePixabayRateLimitHeaders(headers, now = Date.now()) {
     else if (Number.isFinite(date)) resetAt = Math.max(now, date);
   }
   return { limit, remaining, resetAt };
-}
-
-async function readCache(env, key, memory, now, redis = redisCommand) {
-  if (hasSharedRedis(env)) {
-    const cached = await redis(env, "GET", key);
-    return cached ? JSON.parse(cached) : null;
-  }
-  if (production(env)) throw new Error("PIXABAY_SHARED_CACHE_REQUIRED");
-  const cached = memory.get(key);
-  if (!cached || cached.expires <= now) { memory.delete(key); return null; }
-  return cached.value;
-}
-
-async function writeCache(env, key, value, memory, now, redis = redisCommand) {
-  if (hasSharedRedis(env)) {
-    await redis(env, "SET", key, JSON.stringify(value), "EX", CACHE_TTL_SECONDS);
-    return;
-  }
-  if (production(env)) throw new Error("PIXABAY_SHARED_CACHE_REQUIRED");
-  if (memory.size >= 256) memory.delete(memory.keys().next().value);
-  memory.set(key, { value, expires: now + CACHE_TTL_MS });
 }
 
 async function reservePixabayQuota(env, now, redis = redisCommand, rate = {}) {
@@ -189,11 +148,10 @@ function item(hit, type) {
 }
 
 export function createPixabayClient({ env = process.env, fetcher = (...args) => fetch(...args), redis = redisCommand, now = Date.now } = {}) {
-  const memory = new Map();
-  const inFlight = new Map();
+  const cache = createMediaCache({ env, redis, now });
   const rate = { remaining: null, resetAt: 0, cooldownUntil: 0, inFlight: false };
   const quarantined = new Map();
-  async function fetchApi(type, parameters, signal, cacheKey) {
+  async function fetchApi(type, parameters, signal) {
     const keys = discoverPixabayKeys(env);
     if (!keys.length) throw new Error("PIXABAY_NOT_CONFIGURED");
     let lastError;
@@ -220,61 +178,59 @@ export function createPixabayClient({ env = process.env, fetcher = (...args) => 
       if (!response.ok) throw new Error("PIXABAY_UPSTREAM_ERROR");
       const data = await response.json();
       if (!Array.isArray(data.hits)) throw new Error("PIXABAY_INVALID_RESPONSE");
-      await writeCache(env, cacheKey, data, memory, now(), redis);
       return data;
     }
     throw lastError || new Error("PIXABAY_NOT_CONFIGURED");
   }
   async function queryApi(type, parameters, signal) {
-    const cacheKey = `galaxa:pixabay:cache:${digest(JSON.stringify([type, parameters]))}`;
-    const cached = await readCache(env, cacheKey, memory, now(), redis);
-    if (cached) return cached;
-    if (inFlight.has(cacheKey)) return inFlight.get(cacheKey);
-    const pending = (async () => {
-      if (!hasSharedRedis(env)) return fetchApi(type, parameters, signal, cacheKey);
-      const lockKey = `${cacheKey}:lock`;
-      const owner = randomUUID();
-      const locked = await redis(env, "SET", lockKey, owner, "NX", "EX", 30);
-      if (locked !== "OK") {
-        for (let attempt = 0; attempt < 100; attempt++) {
-          await delay(100, signal);
-          const result = await readCache(env, cacheKey, memory, now(), redis);
-          if (result) return result;
-        }
-        throw new Error("PIXABAY_SEARCH_IN_PROGRESS");
-      }
-      try { return await fetchApi(type, parameters, signal, cacheKey); }
-      finally {
-        await redis(env, "EVAL",
-          "if redis.call('GET', KEYS[1]) == ARGV[1] then return redis.call('DEL', KEYS[1]) end return 0",
-          1, lockKey, owner);
-      }
-    })();
-    inFlight.set(cacheKey, pending);
-    try { return await pending; }
-    finally { inFlight.delete(cacheKey); }
+    const identity = { provider: "pixabay", query: parameters.id || parameters.q,
+      type: parameters.id ? "asset:" + type : type, page: Number(parameters.page || 1) - 1,
+      limit: Number(parameters.per_page || 1) };
+    const result = await cache.getOrLoad(identity, async () => {
+      const data = await fetchApi(type, parameters, signal);
+      const mapped = data.hits.map((hit) => item(hit, type));
+      const complete = mapped.every((entry) => entry && entry.sourceUrl && entry.previewUrl);
+      return { items: mapped.filter(Boolean), complete, partial: !complete };
+    });
+    return result;
   }
   async function searchPixabay(q, { type = "all", page = 0, limit = 20, signal } = {}) {
     const types = type === "all" ? ["image", "video"] : [type];
-    const results = await Promise.allSettled(types.map(async (kind) => {
-      const size = Math.max(3, limit), offset = page * limit;
-      const firstPage = Math.floor(offset / size), start = offset % size;
-      const load = (n) => queryApi(kind, { q: q.slice(0, 100), page: String(n + 1), per_page: String(size) }, signal);
-      const data = await load(firstPage);
-      const hits = [...data.hits];
-      if (start + limit > size) hits.push(...(await load(firstPage + 1)).hits);
-      return hits.slice(start, start + limit).map((hit) => item(hit, kind)).filter(Boolean);
-    }));
+    const results = [];
+    let allCached = true;
+    let incomplete = 0;
+    // The first request establishes the shared rate window before another is sent.
+    for (const kind of types) {
+      try {
+        const size = Math.max(3, limit), offset = page * limit;
+        const firstPage = Math.floor(offset / size), start = offset % size;
+        const load = (n) => queryApi(kind, { q: q.slice(0, 100), page: String(n + 1), per_page: String(size) }, signal);
+        const data = await load(firstPage);
+        if (data.partial) incomplete++;
+        allCached &&= Boolean(data.cached);
+        const hits = [...data.items];
+        if (start + limit > size) {
+          const next = await load(firstPage + 1);
+          if (next.partial) incomplete++;
+          allCached &&= Boolean(next.cached);
+          hits.push(...next.items);
+        }
+        results.push({ status: "fulfilled", value: hits.slice(start, start + limit) });
+      } catch {
+        results.push({ status: "rejected" });
+      }
+    }
     if (results.every((result) => result.status === "rejected")) throw new Error("Pixabay unavailable");
     const items = results.flatMap((result) => result.status === "fulfilled" ? result.value : []);
-    Object.defineProperty(items, "failures", { value: results.filter((result) => result.status === "rejected").length });
+    Object.defineProperty(items, "failures", { value: incomplete + results.filter((result) => result.status === "rejected").length });
+    Object.defineProperty(items, "cached", { value: allCached && results.every((result) => result.status === "fulfilled") });
     return items;
   }
   async function getPixabayAsset(id, signal) {
     const match = /^pixabay:(image|video):(\d+)$/.exec(id);
     if (!match) return null;
     const data = await queryApi(match[1], { id: match[2] }, signal);
-    return item(data.hits[0], match[1]);
+    return data.items[0] || null;
   }
   return { searchPixabay, getPixabayAsset };
 }

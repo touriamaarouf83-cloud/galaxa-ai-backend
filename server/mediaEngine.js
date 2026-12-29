@@ -7,6 +7,7 @@ import { translateSearchQuery } from "../src/services/stock/translateQuery.js";
 import { searchPolyHaven, getPolyHavenAsset } from "./polyHaven.js";
 import { searchPixabay, getPixabayAsset, pixabayAvailable } from "./pixabay.js";
 import { searchFreesound, getFreesoundAsset, freesoundAvailable } from "./freesound.js";
+import { createMediaCache } from "./mediaCache.js";
 
 const capabilities = {
   wikimedia: ["image", "video", "audio", "sfx"],
@@ -20,8 +21,8 @@ const adapters = {
   wikimedia: { search: searchWikimedia, get: getWikimediaAsset },
   nasa: { search: (q, o) => searchNASA(q, { ...o, page: o.page + 1 }), get: getNASAAsset },
   archive: { search: searchArchive, get: getArchiveAsset },
-  polyhaven: { search: (q, o) => searchPolyHaven(q, o.page, o.limit, o.signal), get: getPolyHavenAsset },
-  pixabay: { search: searchPixabay, get: getPixabayAsset, available: pixabayAvailable },
+  polyhaven: { search: (q, o) => searchPolyHaven(q, o.page, o.limit, o.signal, o.kind), get: getPolyHavenAsset },
+  pixabay: { search: searchPixabay, get: getPixabayAsset, available: pixabayAvailable, sourceCached: true },
   freesound: { search: searchFreesound, get: getFreesoundAsset, available: freesoundAvailable }
 };
 export const PROVIDERS = Object.keys(adapters);
@@ -39,18 +40,8 @@ function setting(value, fallback, min, max) {
 }
 
 export function createMediaEngine({ providers = adapters, translate = translateSearchQuery,
-  ttl = setting(process.env.MEDIA_CACHE_TTL_SECONDS, 600, 1, 3600) * 1000,
+  cache = createMediaCache(),
   timeout = setting(process.env.MEDIA_SEARCH_TIMEOUT_MS, 12000, 1000, 30000) } = {}) {
-  const cache = new Map();
-  function cached(key) {
-    const entry = cache.get(key);
-    if (!entry || entry.expires <= Date.now()) { cache.delete(key); return null; }
-    return entry.value;
-  }
-  function remember(key, value) {
-    if (cache.size >= 256) cache.delete(cache.keys().next().value);
-    cache.set(key, { value, expires: Date.now() + ttl });
-  }
   async function runWithDeadline(fn, signal) {
     if (signal?.aborted) throw signal.reason || new Error("Search cancelled");
     const controller = new AbortController();
@@ -92,19 +83,22 @@ export function createMediaEngine({ providers = adapters, translate = translateS
       const effectiveQuery = name === "wikimedia" ? query.original : query.translated;
       const term = type === "sfx" ? effectiveQuery + " sound effects" : effectiveQuery;
       const mediaType = type === "sfx" ? "audio" : type;
-      const key = JSON.stringify([name, term, mediaType, page, limit, kind]);
-      const hit = cached(key);
-      if (hit) return { name, status: "ok", items: hit, cached: true };
       try {
-        const raw = await runWithDeadline((deadline) => providers[name].search(term, {
-          type: mediaType, page, limit, signal: deadline
-        }), signal);
-        if (!Array.isArray(raw)) throw new Error("Invalid provider response");
-        const items = raw.map((item) => normalizeMedia(item && { ...item, provider: name })).filter((item) => item &&
-          (mediaType === "all" || item.type === mediaType) &&
-          (!kind || item.assetKind === kind));
-        if (!raw.failures) remember(key, items);
-        return { name, status: raw.failures ? "partial" : "ok", items };
+        const result = await runWithDeadline((deadline) => {
+          const load = async () => {
+          const raw = await providers[name].search(term, { type: mediaType, page, limit, kind, signal: deadline });
+          if (!Array.isArray(raw)) throw new Error("Invalid provider response");
+          const normalized = raw.map((item) => normalizeMedia(item && { ...item, provider: name }));
+          const complete = !raw.failures && normalized.every(Boolean);
+          const items = normalized.filter((item) => item && (mediaType === "all" || item.type === mediaType) &&
+            (!kind || item.assetKind === kind));
+          return { items, complete, partial: Boolean(raw.failures), ...(raw.cached ? { cached: true } : {}) };
+          };
+          // Pixabay caches each actual upstream request, including split image/video pages.
+          return providers[name].sourceCached ? load() : cache.getOrLoad({ provider: name, query: term,
+            type: mediaType, page, limit, kind }, load);
+        }, signal);
+        return { name, status: result.partial ? "partial" : "ok", items: result.items, ...(result.cached ? { cached: true } : {}) };
       } catch {
         return { name, status: "error", items: [] };
       }
@@ -118,13 +112,8 @@ export function createMediaEngine({ providers = adapters, translate = translateS
   }
   async function asset(provider, id, signal) {
     if (providers[provider].available && !providers[provider].available()) throw new ProviderUnavailableError();
-    const key = JSON.stringify(["asset", provider, id]);
-    const hit = cached(key);
-    if (hit) return hit;
     const raw = await runWithDeadline((deadline) => providers[provider].get(id, deadline), signal);
-    const item = normalizeMedia(raw && { ...raw, provider });
-    if (item) remember(key, item);
-    return item;
+    return normalizeMedia(raw && { ...raw, provider });
   }
   return { search, asset };
 }
