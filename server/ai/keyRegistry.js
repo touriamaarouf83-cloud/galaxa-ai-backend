@@ -1,14 +1,13 @@
-const PROVIDER_KEYS = {
-  gemini: ["GEMINI_API_KEY", 5],
-  groq: ["GROQ_API_KEY", 5],
-  kilo: ["KILO_API_KEY", 6]
-};
+const PROVIDER_KEYS = { gemini: "GEMINI_API_KEY", groq: "GROQ_API_KEY", kilo: "KILO_API_KEY", zai: "ZAI_API_KEY" };
 
 export function discoverKeys(env, provider) {
-  const [prefix, count] = PROVIDER_KEYS[provider] || [];
+  const prefix = PROVIDER_KEYS[provider];
   if (!prefix) return [];
-  const entries = Array.from({ length: count }, (_, index) => {
-    const name = index === 0 ? prefix : `${prefix}${index}`;
+  const names = Object.keys(env).filter(name => name === prefix || (name.startsWith(prefix) &&
+    /^[1-9][0-9]*$/.test(name.slice(prefix.length)) && Number.isSafeInteger(Number(name.slice(prefix.length)))))
+    .sort((a, b) => Number(a.slice(prefix.length) || 0) - Number(b.slice(prefix.length) || 0));
+  const entries = names.map((name) => {
+    const index = Number(name.slice(prefix.length) || 0);
     const value = env[name];
     if (typeof value !== "string" || !value.trim()) return null;
     const configuredProject = provider === "gemini"

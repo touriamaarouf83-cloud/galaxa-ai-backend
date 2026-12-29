@@ -11,6 +11,7 @@ export function normalizeMedia(item) {
     id: String(item.id), title: String(item.title || "Untitled"), type: item.type,
     provider: item.provider || null, source: String(item.source || ""), sourceUrl: String(item.sourceUrl || ""),
     assetFamily: item.type === "3d" ? "3d" : "media", assetKind: item.assetKind || null,
+    description: String(item.description || ""), authRequired: item.authRequired === true,
     creator: String(item.creator || ""), license: String(item.license || "Unverified"),
     licenseUrl: String(item.licenseUrl || ""), thumbnailUrl: String(item.thumbnailUrl || ""),
     previewUrl: String(item.previewUrl || ""), downloadUrl: String(item.downloadUrl || ""),

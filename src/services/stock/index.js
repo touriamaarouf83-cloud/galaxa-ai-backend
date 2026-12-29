@@ -3,6 +3,8 @@ import { rankMedia } from "./normalizeMedia.js";
 export async function searchStockProvider(providerId, query, options = {}) {
   const params = new URLSearchParams({ q: query, page: String(options.page ?? 0),
     limit: String(options.limit ?? 40), type: options.type || "all" });
+  if (options.kind) params.set("kind", options.kind);
+  if (options.license) params.set("license", options.license);
   const configuredBase = import.meta.env?.VITE_MEDIA_API_BASE_URL;
   const localBase = import.meta.env?.DEV ? "/api/media" : "https://galaxa-ai-backend.vercel.app/api/media";
   const baseUrl = (options.baseUrl || configuredBase || localBase).replace(/\/$/, "");
@@ -15,7 +17,8 @@ export async function searchStockProvider(providerId, query, options = {}) {
   return { items: payload.data.items, query: payload.data.query, providers: payload.data.providers };
 }
 export function searchStockMedia(query, options = {}) {
-  return Promise.allSettled(["wikimedia", "archive", "nasa", "polyhaven", "pixabay", "freesound"].map(async (provider) => ({
+  return Promise.allSettled(["wikimedia", "archive", "nasa", "polyhaven", "pixabay", "freesound",
+    "pexels", "openverse", "ambientcg", "sketchfab", "smithsonian", "nasa3d"].map(async (provider) => ({
     provider, ...(await searchStockProvider(provider, query, options))
   })));
 }

@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { hasSharedRedis, redisCommand } from "./sharedRedis.js";
 
-const VERSION = "v1";
+const VERSION = "v2";
 const TTL = { pixabay: 86400, freesound: 600, wikimedia: 1800, nasa: 1800, archive: 900, polyhaven: 3600 };
 const production = (env) => env.NODE_ENV === "production" || env.VERCEL === "1";
 export const normalizeCacheQuery = (q) => String(q).normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 
-export function mediaCacheKey({ provider, query, type, page, limit, kind, version = VERSION }) {
-  const identity = JSON.stringify([version, provider, normalizeCacheQuery(query), type, page, limit, kind || null]);
+export function mediaCacheKey({ provider, query, type, page, limit, kind, license, version = VERSION }) {
+  const identity = JSON.stringify([version, provider, normalizeCacheQuery(query), type, page, limit, kind || null, license || null]);
   return `galaxa:media:${version}:${createHash("sha256").update(identity).digest("hex")}`;
 }
 

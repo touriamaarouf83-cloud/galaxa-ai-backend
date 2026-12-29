@@ -13,8 +13,8 @@ function configuredLimit(value) {
 
 async function quotaStub(env, provider, quotaGroup, model) {
   if (!env.AI_QUOTA) throw new Error("AI_QUOTA_BINDING_MISSING");
-  const shard = await hash(`${provider}\0${quotaGroup}\0${model}`);
-  const id = env.AI_QUOTA.idFromName(`ai-quota:${shard}`);
+  const shard = await hash(`${provider}\0${quotaGroup}`);
+  const id = env.AI_QUOTA.idFromName(`ai-quota-v2:${shard}`);
   return env.AI_QUOTA.get(id);
 }
 
@@ -42,7 +42,7 @@ export async function reserveKey(env, provider, keys, model, input = {}) {
   const result = await post(env, provider, quotaGroup, model, "reserve", {
     keys: keys.map(({ name, index }) => ({ name, index })),
     reservationId,
-    reservedTokens: Number(input.max_tokens || 0),
+    reservedTokens: Number(input.maxOutputTokens || input.max_tokens || 0) + Number(input.inputBytes || 0),
     dailyRequestLimit: configuredLimit(env[`${provider.toUpperCase()}_DAILY_REQUEST_LIMIT`]),
     dailyTokenLimit: configuredLimit(env[`${provider.toUpperCase()}_DAILY_TOKEN_LIMIT`])
   });

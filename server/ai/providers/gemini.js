@@ -1,6 +1,7 @@
 import { fetchWithTimeout } from "./shared.js";
 
 export function geminiRequest(input) {
+  const profile = input.profile || input;
   const source = Array.isArray(input.messages)
     ? input.messages
     : [{ role: "user", content: String(input.prompt || "") }];
@@ -13,14 +14,17 @@ export function geminiRequest(input) {
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
     contents,
     generationConfig: {
-      ...(input.temperature !== undefined ? { temperature: input.temperature } : {}),
-      ...(input.max_tokens !== undefined ? { maxOutputTokens: input.max_tokens } : {})
+      ...(profile.temperature !== undefined ? { temperature: profile.temperature } : {}),
+      ...(profile.maxOutputTokens !== undefined ? { maxOutputTokens: profile.maxOutputTokens } :
+        input.max_tokens !== undefined ? { maxOutputTokens: input.max_tokens } : {}),
+      ...(profile.thinkingLevel ? { thinkingConfig: { thinkingLevel: profile.thinkingLevel.toUpperCase() } } : {}),
+      ...(profile.responseFormat === "json" ? { responseMimeType: "application/json" } : {})
     }
   };
 }
 
 export function callGemini(key, input, env, signal) {
-  const model = input.model || env.GEMINI_MODEL;
+  const model = input.profile?.model || input.model || env.GEMINI_MODEL;
   if (!model) throw new Error("GEMINI_MODEL_REQUIRED");
   const action = input.stream ? "streamGenerateContent?alt=sse" : "generateContent";
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:${action}`;

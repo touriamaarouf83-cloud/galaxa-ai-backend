@@ -8,6 +8,11 @@ import { searchPolyHaven, getPolyHavenAsset } from "./polyHaven.js";
 import { searchPixabay, getPixabayAsset, pixabayAvailable } from "./pixabay.js";
 import { searchFreesound, getFreesoundAsset, freesoundAvailable } from "./freesound.js";
 import { createMediaCache } from "./mediaCache.js";
+import { searchPexels, getPexelsAsset, pexelsAvailable, searchOpenverse, getOpenverseAsset,
+  searchAmbient, getAmbientAsset, searchSketchfab, getSketchfabAsset, searchSmithsonian,
+  getSmithsonianAsset, searchNasa3d, getNasa3dAsset } from "./extendedMedia.js";
+import { licenseCategory } from "../src/services/stock/licenseCategory.js";
+import { mapWithConcurrency } from "../src/services/stock/mapWithConcurrency.js";
 
 const capabilities = {
   wikimedia: ["image", "video", "audio", "sfx"],
@@ -15,7 +20,8 @@ const capabilities = {
   archive: ["image", "video", "audio", "sfx"],
   polyhaven: ["3d"],
   pixabay: ["image", "video"],
-  freesound: ["audio", "sfx"]
+  freesound: ["audio", "sfx"], pexels: ["image", "video"], openverse: ["image", "audio", "sfx"],
+  ambientcg: ["3d"], sketchfab: ["3d"], smithsonian: ["3d"], nasa3d: ["3d"]
 };
 const adapters = {
   wikimedia: { search: searchWikimedia, get: getWikimediaAsset },
@@ -23,7 +29,13 @@ const adapters = {
   archive: { search: searchArchive, get: getArchiveAsset },
   polyhaven: { search: (q, o) => searchPolyHaven(q, o.page, o.limit, o.signal, o.kind), get: getPolyHavenAsset },
   pixabay: { search: searchPixabay, get: getPixabayAsset, available: pixabayAvailable, sourceCached: true },
-  freesound: { search: searchFreesound, get: getFreesoundAsset, available: freesoundAvailable }
+  freesound: { search: searchFreesound, get: getFreesoundAsset, available: freesoundAvailable },
+  pexels: { search: searchPexels, get: getPexelsAsset, available: pexelsAvailable },
+  openverse: { search: searchOpenverse, get: getOpenverseAsset },
+  ambientcg: { search: searchAmbient, get: getAmbientAsset },
+  sketchfab: { search: searchSketchfab, get: getSketchfabAsset },
+  smithsonian: { search: searchSmithsonian, get: getSmithsonianAsset },
+  nasa3d: { search: searchNasa3d, get: getNasa3dAsset }
 };
 export const PROVIDERS = Object.keys(adapters);
 export const MEDIA_TYPES = ["all", "image", "video", "audio", "sfx", "3d"];
@@ -74,10 +86,10 @@ export function createMediaEngine({ providers = adapters, translate = translateS
       return { original, translated: original, status: "failed" };
     }
   }
-  async function search({ q, type = "all", page = 0, limit = 20, provider, kind, signal }) {
+  async function search({ q, type = "all", page = 0, limit = 20, provider, kind, license, signal }) {
     const query = await translateQuery(q, signal);
     const selected = provider ? [provider] : Object.keys(providers);
-    const results = await Promise.all(selected.map(async (name) => {
+    const results = await mapWithConcurrency(selected, 4, async (name) => {
       if (type !== "all" && !capabilities[name]?.includes(type)) return { name, status: "skipped", items: [] };
       if (providers[name].available && !providers[name].available()) return { name, status: "unavailable", items: [] };
       const effectiveQuery = name === "wikimedia" ? query.original : query.translated;
@@ -86,23 +98,24 @@ export function createMediaEngine({ providers = adapters, translate = translateS
       try {
         const result = await runWithDeadline((deadline) => {
           const load = async () => {
-          const raw = await providers[name].search(term, { type: mediaType, page, limit, kind, signal: deadline });
+          const raw = await providers[name].search(term, { type: mediaType, page, limit, kind, license, signal: deadline });
           if (!Array.isArray(raw)) throw new Error("Invalid provider response");
           const normalized = raw.map((item) => normalizeMedia(item && { ...item, provider: name }));
           const complete = !raw.failures && normalized.every(Boolean);
           const items = normalized.filter((item) => item && (mediaType === "all" || item.type === mediaType) &&
-            (!kind || item.assetKind === kind));
+            (!kind || item.assetKind === kind || kind === "texture" && item.assetKind === "material") &&
+            (!license || (license === "other" ? !["cc0", "by"].includes(licenseCategory(item)) : licenseCategory(item) === license)));
           return { items, complete, partial: Boolean(raw.failures), ...(raw.cached ? { cached: true } : {}) };
           };
           // Pixabay caches each actual upstream request, including split image/video pages.
           return providers[name].sourceCached ? load() : cache.getOrLoad({ provider: name, query: term,
-            type: mediaType, page, limit, kind }, load);
+            type: mediaType, page, limit, kind, license }, load);
         }, signal);
         return { name, status: result.partial ? "partial" : "ok", items: result.items, ...(result.cached ? { cached: true } : {}) };
       } catch {
         return { name, status: "error", items: [] };
       }
-    }));
+    });
     return {
       query, items: deduplicateMedia(results.flatMap((result) => result.items)),
       providers: Object.fromEntries(results.map(({ name, status, items, cached }) =>

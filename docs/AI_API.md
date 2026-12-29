@@ -1,61 +1,75 @@
 # AI API
 
-The Cloudflare Worker AI base URL is
-`https://galaxa-ai-backend.touria-maarouf83.workers.dev`. It requires the
-`AI_QUOTA` Durable Object binding and the `GALAXA_API_SECRET` Worker secret
-for generation requests. Do not send that secret from browser JavaScript.
-Base44 must authenticate users and relay AI calls from a trusted backend.
+The Cloudflare Worker owns `/api/ai/*` at
+`https://galaxa-ai-backend.touria-maarouf83.workers.dev`.
+Generation requires the `AI_QUOTA` Durable Object binding and the server-side
+`GALAXA_API_SECRET`. Base44 authenticates users and owns credits. Never expose
+the service secret or provider keys to browsers.
 
-| Method | Path | Description |
+| Method | Path | Purpose |
 | --- | --- | --- |
 | GET | `/api/ai/health` | Worker health |
-| GET | `/api/ai/providers` | Configured provider key counts and quota-scope labels |
-| POST | `/api/ai/generate` | One prompt or message list |
-| POST | `/api/ai/chat` | Chat message list or prompt |
-| POST | `/api/ai/stream` | SSE stream |
+| GET | `/api/ai/providers` | Key counts and quota-scope labels |
+| POST | `/api/ai/generate` or `/api/ai/chat` | Prompt or messages |
+| POST | `/api/ai/stream` | Server-sent events |
 
-Generation accepts `provider` (`gemini`, `groq`, `kilo`), `model`, `prompt`,
-`messages`, `temperature`, `max_tokens`, and optional explicit cache settings
-`cache: true, cacheScope: "public"`. The default does not cache. Cache hits are
-available only with `AI_CACHE` bound, public scope, and deterministic
-temperature zero. Streaming, failures, and private requests are not cached.
-
-~~~http
-POST /api/ai/chat
-Authorization: Bearer <server-side-secret>
-Content-Type: application/json
-x-request-id: <optional-correlation-id>
-
-{"provider":"groq","messages":[{"role":"user","content":"Hello"}],"max_tokens":256}
-~~~
-
-Non-stream success:
+Send `Authorization: Bearer <server-side-secret>` from the trusted relay.
+Example body
 
 ~~~json
-{"text":"Hello.","provider":"groq","model":"provider-model","usage":{"prompt_tokens":4}}
+{"task":"youtube_script","modelTier":"quality","prompt":"Outline a short video","options":{"temperature":0.75,"maxOutputTokens":6000,"thinkingLevel":"medium","responseFormat":"text","stream":true}}
 ~~~
 
-Errors use `{ "error": { "code": "..." } }` and never include upstream
-credential material or raw provider error messages. Important codes include
-`unauthorized`, `origin_not_allowed`, `quota_storage_unavailable`,
-`provider_rate_limited`, `provider_quota_exhausted`, and `no_provider_available`.
-`x-request-id` is returned for correlation. Client disconnects cancel upstream
-work. The configured provider timeout is 45 seconds.
+Tasks are `youtube_titles`, `youtube_hooks`, `youtube_script`, `storytelling`,
+`research`, `seo`, `analytics`, `json_extraction`, `nova`, and `deep_analysis`.
+Tiers are `fast`, `balanced`, and `reasoning`; `quality` aliases balanced.
+Options also accept `topP` and `topK` where supported. Unsupported model
+parameters are omitted. JSON mode validates the completed response. The legacy
+`temperature`, `max_tokens`, `provider`, `model`, and `stream` fields remain
+available. Explicit model IDs require a provider and must be in the server catalog
+or configured by an administrator.
 
-`POST /api/ai/stream` responds with `text/event-stream` and forwards the
-upstream provider's SSE events without JSON buffering. For Gemini it uses
-`streamGenerateContent?alt=sse`; Groq and Kilo use OpenAI-compatible streaming.
-The response body is cancelled when the downstream client cancels.
+Each provider has optional `<PROVIDER>_MODEL_FAST`, `<PROVIDER>_MODEL_QUALITY`,
+and legacy `<PROVIDER>_MODEL` settings. The provider prefixes are GEMINI, GROQ,
+KILO and ZAI. The quality setting covers balanced and reasoning when set. An optional
+`<PROVIDER>_MODEL_<TASK>` overrides the model for a task when no explicit tier
+is requested, such as `GROQ_MODEL_YOUTUBE_SCRIPT`.
+Optional `AI_TASK_PROFILES` is a JSON object keyed by task with validated
+`tier`, `temperature`, `maxOutputTokens`, `topP`, `topK`, `thinkingLevel`
+and `responseFormat` overrides. Unknown configured models receive only common
+output and streaming settings. The catalog contains provider-specific
+capabilities. Z.AI defaults to the standard endpoint. Set `ZAI_BASE_URL` to
+`https://api.z.ai/api/coding/paas/v4` only with the appropriate plan.
 
-Provider accounts may share project, account, or organization quotas even
-when multiple API keys are configured. Gemini keys are grouped by project ID;
-missing project mappings deliberately collapse to one shared group. Groq and
-Kilo keys share their configured quota group (default `shared`). A provider
-429 establishes a cooldown and is not retried with another key in the same
-quota group or through a different provider. Explicitly mapped Gemini projects
-are separate quota groups; an independent group may still be tried.
-Authentication failures quarantine only the failing credential.
+Numbered keys are discovered automatically. Gemini keys share a project quota
+unless all project IDs are mapped using `GEMINI_PROJECT_ID` and matching numeric
+suffixes. Other providers use one account group per provider, optionally named
+with `GROQ_QUOTA_GROUP`, `KILO_QUOTA_GROUP`, or `ZAI_QUOTA_GROUP`. Set daily
+request and token limits with `<PROVIDER>_DAILY_REQUEST_LIMIT` and
+`<PROVIDER>_DAILY_TOKEN_LIMIT` where appropriate. Key rotation does not create
+additional quota. A 429 cools down the shared group. Authentication failures
+quarantine the key. Transient errors have bounded retries and may fall back to
+another configured provider. An explicitly pinned model cannot move providers.
 
-Base44 owns identity, billing, and application credits. Deduct credits only
-after a successful generation. The Worker service secret is not end-user
-authentication and must remain server-side.
+Non-stream responses contain `text`, `provider`, `model`, and `usage`.
+Errors contain a sanitized `error.code`. Streaming forwards provider SSE and
+requires a completion marker and nonempty text. A truncated or cancelled stream
+does not report successful usage. Optional `AI_CACHE` requires explicit public
+scope, cache opt-in and explicit zero temperature. Avoid caching private prompts.
+
+The trusted relay should send a stable, globally unique `x-request-id` for each
+logical generation. The Worker leases the ID during processing, rejects
+duplicates with 409, and retains successful IDs for 24 hours. Failed and
+cancelled requests release the lease. The relay must still use an atomic,
+idempotent credit ledger and charge only after a successful non-stream response
+or fully completed stream. The Worker has no access to the Base44 ledger.
+A relay disconnect after generation can leave a completed ID without a delivered
+response. Reconcile using the relay ledger rather than automatically charging
+again. IDs are scoped to this Worker deployment.
+
+Official references
+[Gemini models](https://ai.google.dev/gemini-api/docs/models),
+[Groq models](https://console.groq.com/docs/models),
+[Kilo gateway](https://kilo.ai/docs/gateway/api-reference),
+[Z.AI GLM 5.4](https://docs.z.ai/guides/llm/glm-5.4),
+[Z.AI chat](https://docs.z.ai/api-reference/llm/chat-completion).

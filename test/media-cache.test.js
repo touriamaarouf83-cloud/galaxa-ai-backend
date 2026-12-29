@@ -35,7 +35,7 @@ test("identity normalizes Unicode and whitespace and separates every dimension",
   assert.equal(key, mediaCacheKey({ ...identity, query: " FOREST " }));
   assert.ok(!key.includes("forest"));
   for (const change of [{ provider: "archive" }, { query: "ocean" }, { type: "video" },
-    { page: 1 }, { limit: 1 }, { kind: "texture" }, { version: "v2" }])
+    { page: 1 }, { limit: 1 }, { kind: "texture" }, { version: "v3" }, { license: "cc0" }])
     assert.notEqual(key, mediaCacheKey({ ...identity, ...change }));
 });
 
@@ -117,7 +117,7 @@ test("lock release failure cannot discard a successful response", async () => {
 });
 
 test("all providers route through the engine and failures remain isolated", async () => {
-  assert.deepEqual([...PROVIDERS].sort(), ["archive", "freesound", "nasa", "pixabay", "polyhaven", "wikimedia"]);
+  assert.deepEqual([...PROVIDERS].sort(), ["ambientcg", "archive", "freesound", "nasa", "nasa3d", "openverse", "pexels", "pixabay", "polyhaven", "sketchfab", "smithsonian", "wikimedia"]);
   assert.deepEqual(Object.keys(providerConfiguration()).sort(), [...PROVIDERS].sort());
   const calls = [];
   const providers = Object.fromEntries(PROVIDERS.map(name => [name, { search: async () => {
@@ -128,9 +128,9 @@ test("all providers route through the engine and failures remain isolated", asyn
   const engine = createMediaEngine({ providers, cache: createMediaCache({ env: {}, log: quiet }) });
   const response = await mediaResponse("GET", "/api/media/search?q=forest", { engine });
   assert.equal(response.status, 200);
-  assert.equal(calls.length, 6);
+  assert.equal(calls.length, PROVIDERS.length);
   assert.equal(response.body.data.providers.nasa.status, "error");
-  assert.equal(response.body.data.items.length, 5);
+  assert.equal(response.body.data.items.length, PROVIDERS.length - 1);
   assert.ok(!JSON.stringify(response).includes("secret upstream detail"));
 });
 
