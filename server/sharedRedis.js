@@ -7,6 +7,7 @@ export async function redisCommand(env, ...command) {
   const base = String(env.UPSTASH_REDIS_REST_URL).replace(/\/+$/, "");
   const response = await fetch(`${base}/pipeline`, {
     method: "POST",
+    signal: AbortSignal.timeout(2000),
     headers: {
       authorization: `Bearer ${env.UPSTASH_REDIS_REST_TOKEN}`,
       "content-type": "application/json"

@@ -18,14 +18,16 @@ async function getCatalog(signal) {
   return catalog;
 }
 
-export async function searchPolyHaven(query, page = 0, limit = 40, signal) {
-  const params = new URLSearchParams({ q: query.trim().slice(0, 100), limit: "400" });
+export async function searchPolyHaven(query, page = 0, limit = 40, signal, kind) {
+  const params = new URLSearchParams({ q: query.trim().slice(0, 100) });
+  if (kind) params.set("t", { hdri: "hdris", texture: "textures", model: "models" }[kind]);
   const [response, assets] = await Promise.all([
     getJson(API + "/v2/search?" + params, signal), getCatalog(signal)
   ]);
   if (!Array.isArray(response.data?.results)) throw new Error("Invalid Poly Haven search response");
   const hits = response.data.results;
-  return hits.slice(page * limit, (page + 1) * limit).flatMap(({ slug }) => {
+  return hits.filter(({ slug }) => !kind || ["hdri", "texture", "model"][assets[slug]?.type] === kind)
+    .slice(page * limit, (page + 1) * limit).flatMap(({ slug }) => {
     const asset = assets[slug];
     if (!asset || !asset.thumbnail_url) return [];
     return [toItem(slug, asset)];
@@ -61,8 +63,10 @@ export async function polyHavenResponse(method, requestUrl) {
     return { status: 400, body: { error: "A search query is required" } };
   }
   try {
-    const items = await searchPolyHaven(query, page, limit, AbortSignal.timeout(10000));
-    return { status: 200, body: { items } };
+    const { mediaEngine } = await import("./mediaEngine.js");
+    const result = await mediaEngine.search({ q: query, page, limit, type: "3d", provider: "polyhaven", signal: AbortSignal.timeout(10000) });
+    if (result.providers.polyhaven.status !== "ok") throw new Error("Unavailable");
+    return { status: 200, body: { items: result.items } };
   } catch {
     return { status: 502, body: { error: "Poly Haven search unavailable" } };
   }

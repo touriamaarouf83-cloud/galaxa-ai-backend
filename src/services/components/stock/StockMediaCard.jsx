@@ -29,7 +29,8 @@ export default function StockMediaCard({ item, onSelect, t }) {
           ? <audio controls autoPlay src={item.previewUrl} preload="none" />
           : <button type="button" onClick={() => setAudioOpen(true)}>{t.preview}</button>)}
         {item.source === "Poly Haven" && <small>Powered by Poly Haven</small>}
-        {item.assetFamily === "3d" && item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noreferrer">{t.source}</a>}
+        {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noreferrer">{t.source}</a>}
+        {item.creator && <small dir="auto">{item.creator}</small>}
         {onSelect && item.assetFamily !== "3d" && <button type="button" onClick={() => onSelect(item)}>{t.add}</button>}
       </div>
     </article>

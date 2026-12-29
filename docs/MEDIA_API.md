@@ -45,10 +45,10 @@ Asset lookup returns `{ "data": <item> }`. Errors use `{ "error": { "code": "inv
 
 Arabic queries retain the original text. The default translator maps a limited local phrase dictionary. Status is `not-needed`, `mapped`, `untranslated`, or `failed`. A custom translator can be supplied to `createMediaEngine({ translate })`; it receives the original string and an options object containing a cancellation signal.
 
-The general search cache is bounded and local to each function instance.
-Pixabay's upstream search response cache uses Upstash Redis in production with
-a 24-hour TTL and hashed cache keys. Production Pixabay requests fail closed
-when shared Redis is unavailable. Pixabay previews are not permanently stored,
+Provider searches use a shared Upstash Redis cache in production. Keys hash
+the version, provider, normalized effective query, type, page, limit and kind.
+Pixabay caches individual upstream requests for 24 hours. Production Pixabay
+requests fail closed when shared Redis is unavailable. Pixabay previews are not permanently stored,
 and its `downloadUrl` is intentionally empty. This API does not implement a
 permanent Pixabay asset-import flow. The legacy `/api/poly-haven` endpoint
 remains available.
@@ -57,3 +57,13 @@ Freesound uses only `FREESOUND_API_KEY`; suffixed keys are deliberately ignored.
 Production Freesound access requires `FREESOUND_COMMERCIAL_USE_APPROVED=true`
 and shared Redis request accounting. The default is false. Preserve creator
 attribution and each sound's actual license.
+
+Default search TTLs in seconds are Pixabay 86400, Freesound 600, Wikimedia and
+NASA 1800, Archive 900, and Poly Haven 3600. A positive
+`MEDIA_CACHE_TTL_SECONDS` caps the non-Pixabay defaults. Signed URLs are not
+cached. Asset lookups are live except for Pixabay, which uses its mandatory
+upstream cache. Change the cache version in `server/mediaCache.js` to invalidate
+entries without deleting unrelated Redis data. Generic providers bypass Redis
+on failure. Freesound and Pixabay require Redis in production. Cache events
+are logged without keys, queries or URLs. The development cache is bounded
+and local to the process.

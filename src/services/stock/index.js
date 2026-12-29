@@ -8,13 +8,14 @@ export async function searchStockProvider(providerId, query, options = {}) {
   const baseUrl = (options.baseUrl || configuredBase || localBase).replace(/\/$/, "");
   const response = await (options.request || fetch)(baseUrl + "/providers/" + encodeURIComponent(providerId) + "?" + params,
     { signal: options.signal });
+  if (response.status === 503) return { items: [], providers: { [providerId]: { status: "skipped" } } };
   if (!response.ok) throw new Error("Media search HTTP " + response.status);
   const payload = await response.json();
   if (!Array.isArray(payload.data?.items)) throw new Error("Invalid media response");
   return { items: payload.data.items, query: payload.data.query, providers: payload.data.providers };
 }
 export function searchStockMedia(query, options = {}) {
-  return Promise.allSettled(["wikimedia", "archive", "nasa", "polyhaven"].map(async (provider) => ({
+  return Promise.allSettled(["wikimedia", "archive", "nasa", "polyhaven", "pixabay", "freesound"].map(async (provider) => ({
     provider, ...(await searchStockProvider(provider, query, options))
   })));
 }

@@ -61,5 +61,8 @@ export async function searchWikimedia(query, { page = 0, limit = 40, signal, typ
   if (data.error) throw new Error("Wikimedia search: " + (data.error.code || "upstream error"));
   if (!data.query?.pages && !Object.hasOwn(data, "batchcomplete"))
     throw new Error("Invalid Wikimedia search response");
-  return Object.values(data.query?.pages || {}).map(toItem).filter((item) => item && (type === "all" || item.type === type));
+  const mapped = Object.values(data.query?.pages || {}).map(toItem);
+  const items = mapped.filter((item) => item && (type === "all" || item.type === type));
+  Object.defineProperty(items, "failures", { value: mapped.filter((item) => !item).length });
+  return items;
 }
