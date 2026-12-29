@@ -2,7 +2,7 @@ export function normalizeResponse(provider, data, requestedModel) {
   if (provider === "gemini") {
     return {
       text: data?.candidates?.flatMap((candidate) => candidate.content?.parts || [])
-        .map((part) => part.text || "").join("") || "",
+        .filter((part) => !part.thought).map((part) => part.text || "").join("") || "",
       provider,
       model: requestedModel,
       usage: data?.usageMetadata || null

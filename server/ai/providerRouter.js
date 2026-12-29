@@ -4,10 +4,12 @@ import { normalizeResponse } from "./normalizeResponse.js";
 import { callGemini } from "./providers/gemini.js";
 import { callGroq } from "./providers/groq.js";
 import { callKilo } from "./providers/kilo.js";
+import { callZai } from "./providers/zai.js";
+import { AI_PROVIDERS, resolveModelProfile } from "./modelCatalog.js";
 import { parseRetryAt } from "./providers/shared.js";
 
-const PROVIDERS = ["gemini", "groq", "kilo"];
-const adapters = { gemini: callGemini, groq: callGroq, kilo: callKilo };
+const PROVIDERS = AI_PROVIDERS;
+const adapters = { gemini: callGemini, groq: callGroq, kilo: callKilo, zai: callZai };
 const wait = (ms, signal) => new Promise((resolve, reject) => {
   const finish = () => {
     signal?.removeEventListener("abort", abort);
@@ -24,12 +26,15 @@ const wait = (ms, signal) => new Promise((resolve, reject) => {
   else signal?.addEventListener("abort", abort, { once: true });
 });
 
-function trackStream(stream, env, provider, key, model, reservationId) {
+function trackStream(stream, env, provider, key, model, reservationId, profile) {
   if (!stream) return null;
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let pending = "";
   let usage = null;
+  let completed = false;
+  let hasText = false;
+  let jsonText = "";
   let finalized = false;
   let reading = false;
   let cancelled = false;
@@ -40,17 +45,34 @@ function trackStream(stream, env, provider, key, model, reservationId) {
     for (const line of lines) {
       if (!line.startsWith("data:")) continue;
       const payload = line.slice(5).trim();
-      if (!payload || payload === "[DONE]") continue;
+      if (!payload) continue;
+      if (payload === "[DONE]") continue;
       try {
         const event = JSON.parse(payload);
         usage = event.usageMetadata || event.usage || usage;
+        for (const candidate of event.candidates || []) {
+          if (candidate.finishReason === "STOP") completed = true;
+          for (const part of candidate.content?.parts || []) {
+            if (!part.thought && typeof part.text === "string") {
+              if (part.text.trim()) hasText = true;
+              if (profile.responseFormat === "json") jsonText = (jsonText + part.text).slice(0, 1000001);
+            }
+          }
+        }
+        for (const choice of event.choices || []) {
+          if (choice.finish_reason === "stop") completed = true;
+          if (typeof choice.delta?.content === "string") {
+            if (choice.delta.content.trim()) hasText = true;
+            if (profile.responseFormat === "json") jsonText = (jsonText + choice.delta.content).slice(0, 1000001);
+          }
+        }
       } catch { /* Ignore non-JSON SSE events while passing bytes through. */ }
     }
   };
-  const finish = async () => {
+  const finish = async (success = false) => {
     if (finalized) return;
     finalized = true;
-    if (usage) await reportUsage(env, provider, key, model, reservationId, usage);
+    if (success && usage) await reportUsage(env, provider, key, model, reservationId, usage);
     else await releaseReservation(env, provider, key.quotaGroup, model, reservationId);
   };
   return new ReadableStream({
@@ -62,7 +84,16 @@ function trackStream(stream, env, provider, key, model, reservationId) {
         if (cancelled) return;
         if (done) {
           consume(decoder.decode());
-          await finish();
+          if (profile.responseFormat === "json") {
+            try { if (jsonText.length > 1000000) throw new Error(); JSON.parse(jsonText); }
+            catch { completed = false; }
+          }
+          if (!completed || !hasText) {
+            await finish();
+            controller.error(new Error("incomplete_provider_stream"));
+            return;
+          }
+          await finish(true);
           controller.close();
         } else {
           consume(decoder.decode(value, { stream: true }));
@@ -87,7 +118,7 @@ export { PROVIDERS };
 export function providerStatus(env) {
   return Object.fromEntries(PROVIDERS.map((provider) => [provider, {
     configuredKeys: discoverKeys(env, provider).length,
-    quotaScope: provider === "gemini" ? "project-and-model" : "account-and-model"
+    quotaScope: provider === "gemini" ? "project" : "account"
   }]));
 }
 
@@ -101,8 +132,14 @@ export async function routeAI(input, env, signal) {
     if (!mayFallback && preferred && provider !== preferred) break;
     const keys = discoverKeys(env, provider);
     if (!keys.length) continue;
-    const model = input.model || env[`${provider.toUpperCase()}_MODEL`];
-    if (!model) { lastFailure = "provider_model_not_configured"; continue; }
+    let profile;
+    try { profile = resolveModelProfile(provider, input, env); }
+    catch {
+      if (preferred) return { error: "model_profile_unsupported", status: 400 };
+      lastFailure = "model_profile_unsupported";
+      continue;
+    }
+    const model = profile.model;
     const groups = [...new Set(keys.map((key) => key.quotaGroup))].map((group) =>
       keys.filter((key) => key.quotaGroup === group));
     let providerRateLimited = false;
@@ -113,8 +150,18 @@ export async function routeAI(input, env, signal) {
       while (authFailures < groupKeys.length && transientRetries <= 2) {
         let reservation;
         try {
-          reservation = await reserveKey(env, provider, groupKeys, model, input);
-          const response = await adapters[provider](reservation.key, input, env, signal);
+          const inputBytes = new TextEncoder().encode(JSON.stringify(input.messages || input.prompt || "")).byteLength;
+          reservation = await reserveKey(env, provider, groupKeys, model, { ...profile, inputBytes });
+          const response = await adapters[provider](reservation.key, { ...input, profile }, env, signal);
+          if ([400, 402, 403, 429].includes(response.status)) {
+            const detail = await response.clone().text().catch(() => "");
+            if (response.status === 402 || /insufficient[_ ]?(balance|quota|credits|funds)|billing[_ ]?(disabled|restricted)|account[_ ]?(suspended|restricted)/i.test(detail.slice(0, 8192))) {
+              await reportCooldown(env, provider, reservation.key.quotaGroup, model, Date.now() + 300000);
+              await releaseReservation(env, provider, reservation.key.quotaGroup, model, reservation.reservationId);
+              lastFailure = "provider_account_restricted";
+              break;
+            }
+          }
           if (response.status === 401 || response.status === 403) {
             await quarantineKey(env, provider, reservation.key, model);
             await releaseReservation(env, provider, reservation.key.quotaGroup, model, reservation.reservationId);
@@ -139,9 +186,11 @@ export async function routeAI(input, env, signal) {
             await releaseReservation(env, provider, reservation.key.quotaGroup, model, reservation.reservationId);
             return { error: "provider_request_rejected", status: 502 };
           }
+          if (["x-ratelimit-remaining", "x-ratelimit-remaining-requests", "x-ratelimit-remaining-tokens"].some(name => response.headers.get(name) === "0"))
+            await reportCooldown(env, provider, reservation.key.quotaGroup, model, parseRetryAt(response));
           if (input.stream) {
             return {
-              stream: trackStream(response.body, env, provider, reservation.key, model, reservation.reservationId),
+              stream: trackStream(response.body, env, provider, reservation.key, model, reservation.reservationId, profile),
               provider,
               model
             };
@@ -157,7 +206,23 @@ export async function routeAI(input, env, signal) {
             await releaseReservation(env, provider, reservation.key.quotaGroup, model, reservation.reservationId);
             return { error: "invalid_provider_response", status: 502 };
           }
+          if ((data.candidates || []).some(c => c.finishReason && c.finishReason !== "STOP") ||
+              (data.choices || []).some(c => c.finish_reason && c.finish_reason !== "stop")) {
+            await releaseReservation(env, provider, reservation.key.quotaGroup, model, reservation.reservationId);
+            return { error: "incomplete_provider_response", status: 502 };
+          }
           const normalized = normalizeResponse(provider, data, model);
+          if (!normalized.text.trim()) {
+            await releaseReservation(env, provider, reservation.key.quotaGroup, model, reservation.reservationId);
+            return { error: "empty_provider_response", status: 502 };
+          }
+          if (profile.responseFormat === "json") {
+            try { JSON.parse(normalized.text); }
+            catch {
+              await releaseReservation(env, provider, reservation.key.quotaGroup, model, reservation.reservationId);
+              return { error: "invalid_provider_json", status: 502 };
+            }
+          }
           await reportUsage(env, provider, reservation.key, model, reservation.reservationId, normalized.usage || {});
           return { result: normalized };
         } catch (error) {
@@ -184,8 +249,8 @@ export async function routeAI(input, env, signal) {
         }
       }
     }
-    if (providerRateLimited) return { error: lastFailure, status: 429 };
+    if (providerRateLimited && preferred) return { error: lastFailure, status: 429 };
     if (!mayFallback && preferred) break;
   }
-  return { error: lastFailure, status: lastFailure === "provider_quota_exhausted" ? 429 : 502 };
+  return { error: lastFailure, status: ["provider_quota_exhausted", "provider_rate_limited"].includes(lastFailure) ? 429 : 502 };
 }

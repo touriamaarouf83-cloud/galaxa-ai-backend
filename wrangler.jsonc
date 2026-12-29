@@ -13,6 +13,6 @@
     { "tag": "v1-ai-quota", "new_sqlite_classes": ["AIQuota"] }
   ],
   "vars": {
-    "ALLOWED_ORIGINS": "https://YOUR-BASE44-APP.base44.app"
+    "ALLOWED_ORIGINS": "https://galaxa-creative-core.base44.app"
   }
 }

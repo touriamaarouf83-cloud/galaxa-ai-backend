@@ -1,15 +1,7 @@
 export async function fetchWithTimeout(url, init, timeoutMs = 45000) {
-  const controller = new AbortController();
-  const parent = init.signal;
-  const abort = () => controller.abort(parent?.reason);
-  if (parent?.aborted) abort();
-  else parent?.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(() => controller.abort(new Error("upstream_timeout")), timeoutMs);
-  try { return await fetch(url, { ...init, signal: controller.signal }); }
-  finally {
-    clearTimeout(timer);
-    parent?.removeEventListener("abort", abort);
-  }
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const signal = init.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+  return fetch(url, { ...init, signal });
 }
 
 export function parseRetryAt(response, now = Date.now()) {

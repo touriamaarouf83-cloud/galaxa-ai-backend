@@ -6,7 +6,7 @@ async function digest(value) {
 
 function isCacheable(input) {
   return input.cache === true && input.cacheScope === "public" && !input.stream &&
-    (input.temperature === undefined || input.temperature === 0);
+    (input.options?.temperature ?? input.temperature) === 0;
 }
 
 export async function getCachedAI(env, input) {
@@ -17,7 +17,8 @@ export async function getCachedAI(env, input) {
     prompt: input.prompt || "",
     messages: input.messages || [],
     temperature: input.temperature ?? 0,
-    max_tokens: input.max_tokens || 0
+    max_tokens: input.max_tokens || 0,
+    task: input.task || "", modelTier: input.modelTier || "", options: input.options || {}
   }))}`;
   const value = await env.AI_CACHE.get(key, "json");
   return value ? { key, value } : { key, value: null };

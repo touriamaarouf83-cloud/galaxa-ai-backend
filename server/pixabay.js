@@ -152,7 +152,7 @@ export function createPixabayClient({ env = process.env, fetcher = (...args) => 
   const rate = { remaining: null, resetAt: 0, cooldownUntil: 0, inFlight: false };
   const quarantined = new Map();
   async function fetchApi(type, parameters, signal) {
-    const keys = discoverPixabayKeys(env);
+    const keys = discoverPixabayKeys(env).slice(0, 1);
     if (!keys.length) throw new Error("PIXABAY_NOT_CONFIGURED");
     let lastError;
     for (const candidate of keys) {

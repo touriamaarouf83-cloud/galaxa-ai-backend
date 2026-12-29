@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import StockMediaCard from "./StockMediaCard";
 import StockMediaFilters from "./StockMediaFilters";
-import { searchStockProvider, rankStockResults } from "../../stock";
+import { searchStockProvider } from "../../stock";
+import { deduplicateMedia } from "../../stock/normalizeMedia";
 import { stockMessages } from "../../stock/messages";
 import { licenseCategory } from "../../stock/licenseCategory";
+import { mapWithConcurrency } from "../../stock/mapWithConcurrency";
 import "./StockMediaBrowser.css";
 
-const PROVIDERS = ["wikimedia", "archive", "nasa", "polyhaven", "pixabay", "freesound"];
+const PROVIDERS = ["wikimedia", "archive", "nasa", "polyhaven", "pixabay", "freesound",
+  "pexels", "openverse", "ambientcg", "sketchfab", "smithsonian", "nasa3d"];
 
 function matchesOrientation(item, orientation) {
   if (orientation === "all") return true;
@@ -42,22 +45,20 @@ export default function StockMediaBrowser({ onSelectMedia, onLanguageChange, pag
     if (nextPage === 0) { setItems([]); setTranslation(null); }
     setStatus(Object.fromEntries(PROVIDERS.map((id) => [id, "loading"])));
     try {
-      await Promise.allSettled(PROVIDERS.map(async (provider) => {
+      await mapWithConcurrency(PROVIDERS, 4, async (provider) => {
         try {
           const result = await searchStockProvider(provider, original, {
             page: nextPage, type: mediaType, limit: pageSize, signal: controller.signal, baseUrl: apiBaseUrl, request
           });
           if (controller.signal.aborted) return;
           setTranslation(result.query);
-          setItems((previous) => rankStockResults([...new Map(
-            [...previous, ...result.items].map((item) => [item.id, item])
-          ).values()]));
+          setItems((previous) => deduplicateMedia([...previous, ...result.items]));
           const status = result.providers?.[provider]?.status;
           setStatus((previous) => ({ ...previous, [provider]: status === "partial" || status === "skipped" ? status : "success" }));
         } catch {
           if (!controller.signal.aborted) setStatus((previous) => ({ ...previous, [provider]: "error" }));
         }
-      }));
+      });
       if (!controller.signal.aborted) setPage(nextPage);
     } finally {
       if (!controller.signal.aborted) setLoading(false);

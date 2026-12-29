@@ -20,3 +20,25 @@ Freesound's [API terms](https://freesound.org/docs/api/terms_of_use.html)
 restrict free API access to non-commercial use and require credit to Freesound
 and sound creators. See the Media API and deployment documentation for
 production controls.
+## Additional providers
+
+| Provider | Coverage | Rights and configuration |
+| --- | --- | --- |
+| Pexels | Photos and videos | Requires `PEXELS_API_KEY` on the media server. Links to Pexels and credits creators. Review the Pexels license. |
+| Openverse | Images and audio | Preserves item licenses and attribution. CC0 and CC BY are recognized; other licenses require review. |
+| ambientCG | Materials, HDRIs, models and terrain | Uses the v3 API. Materials and terrain retain distinct kinds. Assets are CC0. |
+| Sketchfab | Mesh search and previews | Preserves creator and license. Downloads are disabled because no OAuth download flow is configured. |
+| Smithsonian | GLB models | The documented file-search endpoint contains Open Access files. Its results are labeled CC0. Other Smithsonian collections are outside this integration. |
+| NASA 3D | Mesh resources | Searches the official NASA GitHub repository index. Item credits and restrictions require review. Separate from NASA Images. |
+
+References
+[Pexels API](https://www.pexels.com/api/documentation/),
+[Pexels license](https://www.pexels.com/license/),
+[Openverse API](https://api.openverse.org/v1/),
+[ambientCG v3](https://docs.ambientcg.com/api/v3/),
+[Sketchfab data API](https://sketchfab.com/developers/data-api/v3),
+[Sketchfab downloads](https://sketchfab.com/developers/download-api),
+[Smithsonian 3D API](https://3d-api.si.edu/api-docs/),
+[Smithsonian Open Access](https://www.si.edu/openaccess/faq),
+[NASA 3D resources](https://science.nasa.gov/3d-resources/),
+[NASA repository](https://github.com/nasa/NASA-3D-Resources).
