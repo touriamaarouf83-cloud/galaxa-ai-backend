@@ -9,6 +9,7 @@ import Timeline from "./Timeline.jsx";
 import ClipInspector from "./ClipInspector.jsx";
 import NovaPanel from "./NovaPanel.jsx";
 import ProjectMedia from "./ProjectMedia.jsx";
+import { generatePollinations } from "../services/pollinations.js";
 import "./studio.css";
 
 const makeId = () => globalThis.crypto.randomUUID();
@@ -29,6 +30,10 @@ export default function StudioApp({ services: overrides }) {
   const [credits, setCredits] = useState(false);
   const [textInput, setTextInput] = useState("");
   const [importing, setImporting] = useState(false);
+  const [studioTab, setStudioTab] = useState("Video");
+  const [photoPrompt, setPhotoPrompt] = useState("");
+  const [photoUrl, setPhotoUrl] = useState("");
+  const [photoBusy, setPhotoBusy] = useState(false);
   const saveQueue = useRef(Promise.resolve());
   const { project, selectedId } = editor;
   const selected = project.clips.find((clip) => clip.id === selectedId);
@@ -106,6 +111,24 @@ export default function StudioApp({ services: overrides }) {
     return () => cancelAnimationFrame(frame);
   }, [playing, duration]);
 
+  async function generatePhoto() {
+    if (!photoPrompt.trim() || photoBusy) return;
+    setPhotoBusy(true);
+    setNotice("");
+    try {
+      const result = await generatePollinations(photoPrompt, {
+        width: project.aspect === "9:16" ? 720 : 1280,
+        height: project.aspect === "9:16" ? 1280 : project.aspect === "1:1" ? 1024 : 720
+      });
+      if (photoUrl) URL.revokeObjectURL(photoUrl);
+      setPhotoUrl(URL.createObjectURL(result.blob));
+    } catch (error) {
+      setNotice(error?.message === "pollinations_rate_limit"
+        ? "تم تجاوز حد Pollinations مؤقتاً. انتظر لحظة ثم أعد المحاولة."
+        : "تعذر إنشاء الصورة مباشرة. يمكن معاودة المحاولة لاحقاً.");
+    } finally { setPhotoBusy(false); }
+  }
+
   function insertAsset(asset, trackId, start) {
     const type = trackTypeFor(asset.type);
     if (!type) return;
@@ -162,6 +185,11 @@ export default function StudioApp({ services: overrides }) {
         <input className="studio-title" aria-label="اسم المشروع" defaultValue={project.title} key={project.title}
           onBlur={(e) => dispatch({ type: "title", value: e.target.value })} />
       </div>
+      <nav className="studio-tabs" aria-label="Studio workspaces">
+        {["Video", "Photo", "Audio", "3D"].map((tab) => <button key={tab} type="button"
+          className={studioTab === tab ? "active" : ""} aria-pressed={studioTab === tab}
+          onClick={() => setStudioTab(tab)}>{tab}</button>)}
+      </nav>
       <div className="studio-actions">
         <button onClick={() => setLibrary(!library)} aria-expanded={library}>{library ? "إغلاق المكتبة" : "مكتبة الوسائط"}</button>
         <label className="studio-file">استيراد ملفات
@@ -171,6 +199,20 @@ export default function StudioApp({ services: overrides }) {
     </header>
     {notice && <div className="studio-notice" role="status">{notice} <button onClick={() => setNotice("")}>إغلاق</button></div>}
     {!loaded && <p role="status">جارٍ تحميل المشروع…</p>}
+    {studioTab === "Photo" && <section className="studio-panel photo-studio" dir="rtl">
+      <div className="studio-panel-heading"><h2>إنشاء وتحرير الصورة</h2></div>
+      <form className="studio-text-form" onSubmit={(event) => { event.preventDefault(); generatePhoto(); }}>
+        <input value={photoPrompt} onChange={(event) => setPhotoPrompt(event.target.value)} placeholder="اكتب وصف الصورة" aria-label="وصف الصورة" />
+        <button disabled={photoBusy || !photoPrompt.trim()}>{photoBusy ? "جارٍ الإنشاء…" : "إنشاء مجانية"}</button>
+      </form>
+      {photoUrl && <img className="photo-preview" src={photoUrl} alt="معاينة الصورة المنشأة" />}
+    </section>}
+    {studioTab === "Audio" && <section className="studio-panel" dir="rtl">
+      <h2>استوديو الصوت</h2><p>استيراد الصوت، تحويل النص إلى كلام، والتفريغ المحلي متاحان من مكتبة الأدوات.</p>
+    </section>}
+    {studioTab === "3D" && <section className="studio-panel" dir="rtl">
+      <h2>استوديو 3D</h2><p>ابحث في مكتبة Poly Haven وambientCG وSketchfab وSmithsonian وNASA. التفصيل والترخيص محفوظان قبل الاستيراد.</p>
+    </section>}
     <div className="studio-workspace">
       <section className="studio-panel studio-canvas">
         <div className="studio-panel-heading"><h2>المعاينة</h2>

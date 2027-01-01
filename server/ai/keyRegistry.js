@@ -16,11 +16,24 @@ export function discoverKeys(env, provider) {
     return { name, index, value: value.trim(), configuredProject: configuredProject?.trim() || null };
   }).filter(Boolean);
   const hasUnmappedGeminiKey = provider === "gemini" && entries.some((entry) => !entry.configuredProject);
+  let mappings = {};
+  if (typeof env.AI_KEY_GROUPS === "string" && env.AI_KEY_GROUPS.trim()) {
+    try {
+      const parsed = JSON.parse(env.AI_KEY_GROUPS);
+      if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) mappings = parsed;
+    } catch { /* Invalid JSON is ignored here; callers remain fail-safe with provider fallback groups. */ }
+  }
   return entries.map(({ configuredProject, ...entry }) => ({
     ...entry,
-    quotaGroup: provider === "gemini"
-      ? hasUnmappedGeminiKey ? "project:unmapped" : `project:${configuredProject}`
-      : `account:${String(env[`${prefix.replace("_API_KEY", "")}_QUOTA_GROUP`] || "shared").trim()}`
+    quotaGroup: (() => {
+      if (provider === "gemini")
+        return hasUnmappedGeminiKey ? "project:unmapped" : `project:${configuredProject}`;
+      const providerName = provider.toUpperCase();
+      const mapped = mappings[entry.name] ?? mappings[`${provider}:${entry.index}`] ?? mappings[`${provider}:${entry.name}`];
+      const numbered = env[`${providerName}_QUOTA_GROUP${entry.index === 0 ? "" : entry.index}`];
+      const base = env[`${providerName}_QUOTA_GROUP`] || "shared";
+      return `account:${String(mapped ?? numbered ?? base).trim() || "shared"}`;
+    })()
   }));
 }
 

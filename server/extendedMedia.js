@@ -39,6 +39,57 @@ const partial = (mapped) => {
 };
 const credit = (title, creator, source, license) => [title, creator, source, license].filter(Boolean).join(" — ");
 export const pexelsAvailable = () => Boolean(process.env.PEXELS_API_KEY?.trim());
+
+export const civitaiAvailable = () => true;
+
+function civitaiItem(row) {
+  const id = row?.id;
+  const meta = row?.meta && typeof row.meta === "object" ? row.meta : {};
+  const sourceUrl = id ? `https://civitai.com/images/${encodeURIComponent(String(id))}` : "";
+  const previewUrl = safeUrl(row?.url);
+  if (!id || !previewUrl || row?.type !== "video") return null;
+  const creator = row?.username || row?.user?.username || "";
+  const model = meta?.model || meta?.checkpoint || "";
+  return {
+    id: `civitai:${id}`, title: meta?.prompt ? String(meta.prompt).slice(0, 160) : `Civitai video ${id}`,
+    description: typeof meta?.prompt === "string" ? meta.prompt : "",
+    type: "video", source: "Civitai", sourceUrl, creator,
+    license: "Unverified", licenseUrl: "https://civitai.com/content/civitai-api",
+    thumbnailUrl: safeUrl(row.thumbnailUrl || row.url),
+    previewUrl, downloadUrl: "",
+    width: positive(row.width), height: positive(row.height), duration: null,
+    format: "mp4", commercialUse: null, needsReview: true,
+    providerMetadata: { model, nsfw: row.nsfw, nsfwLevel: row.nsfwLevel },
+    attributionText: credit(`Civitai video ${id}`, creator, sourceUrl, "Civitai rights unverified")
+  };
+}
+
+export async function searchCivitai(q, { page = 0, limit = 20, cursor, signal } = {}) {
+  const params = {
+    type: "video",
+    browsingLevel: "1",
+    nsfw: "false",
+    limit: String(Math.min(100, Math.max(1, limit))),
+    sort: "Newest"
+  };
+  if (q?.trim()) params.query = q.trim();
+  if (cursor) params.cursor = cursor;
+  else if (page > 0) params.page = String(page + 1);
+  const headers = { Accept: "application/json" };
+  if (process.env.CIVITAI_API_KEY?.trim()) headers.Authorization = `Bearer ${process.env.CIVITAI_API_KEY.trim()}`;
+  const data = await json("civitai", endpoint("https://civitai.com/api/v1/images", params), signal, headers);
+  if (!Array.isArray(data.items)) throw new Error("Invalid Civitai response");
+  const items = partial(data.items.filter((row) => String(row?.nsfwLevel || "").toLowerCase() !== "x").map(civitaiItem));
+  if (data.metadata?.nextCursor) Object.defineProperty(items, "nextCursor", { value: data.metadata.nextCursor });
+  return items;
+}
+
+export async function getCivitaiAsset(id, signal) {
+  const match = /^civitai:(.+)$/.exec(id);
+  if (!match) return null;
+  const data = await json("civitai", `https://civitai.com/api/v1/images/${encodeURIComponent(match[1])}`, signal);
+  return civitaiItem(data);
+}
 function pexelsItem(row, type) {
   if (!row?.id || !safeUrl(row.url)) return null;
   const video = row.video_files?.filter(f => f.file_type === "video/mp4" && safeUrl(f.link))

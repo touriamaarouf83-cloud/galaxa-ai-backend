@@ -4,6 +4,8 @@ import { allowedOrigin, authorized, requestId } from "./security.js";
 import { PROVIDERS, providerStatus, routeAI } from "./providerRouter.js";
 import { validateModelRequest } from "./modelCatalog.js";
 import { requestOperation, completionStream } from "./requestIdempotency.js";
+import { validateVisionInput, normalizeVisionResult } from "./vision.js";
+import { validateTtsInput, TTS_VOICES } from "./tts.js";
 
 const LIMIT = 256_000;
 const jsonError = (code, status, headers = {}) => Response.json(
@@ -49,6 +51,35 @@ export async function handleAI(request, env) {
   if (url.pathname === "/api/ai/providers" && request.method === "GET")
     return Response.json({ providers: providerStatus(env), configuredKeys: configuredProviderCounts(env) }, { headers });
   const streamPath = url.pathname === "/api/ai/stream";
+  if (url.pathname === "/api/tts/voices" && request.method === "GET")
+    return Response.json({ data: { voices: TTS_VOICES } }, { headers });
+  if (url.pathname === "/api/tts/synthesize" && request.method === "POST") {
+    if (!authorized(request, env)) return jsonError("unauthorized", 401, { "x-request-id": id });
+    let parsedTts;
+    try { parsedTts = JSON.parse(await request.text()); } catch { parsedTts = null; }
+    const tts = validateTtsInput(parsedTts);
+    if (!tts) return jsonError("invalid_request", 400, { "x-request-id": id });
+    return jsonError("tts_not_implemented", 501, { "x-request-id": id });
+  }
+  if (url.pathname === "/api/vision/analyze" && request.method === "POST") {
+    if (!authorized(request, env)) return jsonError("unauthorized", 401, { "x-request-id": id });
+    let visionInput;
+    try { visionInput = JSON.parse(await request.text()); } catch { visionInput = null; }
+    const input = validateVisionInput(visionInput);
+    if (!input) return jsonError("invalid_request", 400, { "x-request-id": id });
+    const routed = await routeAI(input, env, request.signal);
+    if (routed.error) return jsonError(routed.error, routed.status, { "x-request-id": id });
+    let parsed;
+    try { parsed = JSON.parse(routed.result.text); } catch { return jsonError("invalid_provider_json", 502, { "x-request-id": id }); }
+    const normalized = normalizeVisionResult(parsed, routed.result.provider, routed.result.model);
+    if (!normalized) return jsonError("empty_provider_response", 502, { "x-request-id": id });
+    normalized.usage = routed.result.usage || {};
+    return Response.json({ data: normalized }, { headers });
+  }
+  if (url.pathname === "/api/stt/transcribe" && request.method === "POST") {
+    if (!authorized(request, env)) return jsonError("unauthorized", 401, { "x-request-id": id });
+    return jsonError("stt_fallback_not_configured", 501, { "x-request-id": id });
+  }
   if (!["/api/ai/generate", "/api/ai/chat", "/api/ai/stream"].includes(url.pathname) || request.method !== "POST")
     return jsonError("not_found", 404, { "x-request-id": id });
   if (!authorized(request, env)) return jsonError("unauthorized", 401, { "x-request-id": id });

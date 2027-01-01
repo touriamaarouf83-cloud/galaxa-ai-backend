@@ -9,8 +9,9 @@ import { searchPixabay, getPixabayAsset, pixabayAvailable } from "./pixabay.js";
 import { searchFreesound, getFreesoundAsset, freesoundAvailable } from "./freesound.js";
 import { createMediaCache } from "./mediaCache.js";
 import { searchPexels, getPexelsAsset, pexelsAvailable, searchOpenverse, getOpenverseAsset,
-  searchAmbient, getAmbientAsset, searchSketchfab, getSketchfabAsset, searchSmithsonian,
-  getSmithsonianAsset, searchNasa3d, getNasa3dAsset } from "./extendedMedia.js";
+  searchAmbient, getAmbientAsset,   searchSketchfab, getSketchfabAsset, searchSmithsonian,
+  getSmithsonianAsset, searchNasa3d, getNasa3dAsset,
+  searchCivitai, getCivitaiAsset, civitaiAvailable } from "./extendedMedia.js";
 import { licenseCategory } from "../src/services/stock/licenseCategory.js";
 import { mapWithConcurrency } from "../src/services/stock/mapWithConcurrency.js";
 
@@ -21,7 +22,8 @@ const capabilities = {
   polyhaven: ["3d"],
   pixabay: ["image", "video"],
   freesound: ["audio", "sfx"], pexels: ["image", "video"], openverse: ["image", "audio", "sfx"],
-  ambientcg: ["3d"], sketchfab: ["3d"], smithsonian: ["3d"], nasa3d: ["3d"]
+  ambientcg: ["3d"], sketchfab: ["3d"], smithsonian: ["3d"], nasa3d: ["3d"],
+  civitai: ["video"]
 };
 const adapters = {
   wikimedia: { search: searchWikimedia, get: getWikimediaAsset },
@@ -35,7 +37,8 @@ const adapters = {
   ambientcg: { search: searchAmbient, get: getAmbientAsset },
   sketchfab: { search: searchSketchfab, get: getSketchfabAsset },
   smithsonian: { search: searchSmithsonian, get: getSmithsonianAsset },
-  nasa3d: { search: searchNasa3d, get: getNasa3dAsset }
+  nasa3d: { search: searchNasa3d, get: getNasa3dAsset },
+  civitai: { search: searchCivitai, get: getCivitaiAsset, available: civitaiAvailable }
 };
 export const PROVIDERS = Object.keys(adapters);
 export const MEDIA_TYPES = ["all", "image", "video", "audio", "sfx", "3d"];
@@ -86,7 +89,7 @@ export function createMediaEngine({ providers = adapters, translate = translateS
       return { original, translated: original, status: "failed" };
     }
   }
-  async function search({ q, type = "all", page = 0, limit = 20, provider, kind, license, signal }) {
+  async function search({ q, type = "all", page = 0, limit = 20, provider, kind, license, cursor, signal }) {
     const query = await translateQuery(q, signal);
     const selected = provider ? [provider] : Object.keys(providers);
     const results = await mapWithConcurrency(selected, 4, async (name) => {
@@ -98,29 +101,35 @@ export function createMediaEngine({ providers = adapters, translate = translateS
       try {
         const result = await runWithDeadline((deadline) => {
           const load = async () => {
-          const raw = await providers[name].search(term, { type: mediaType, page, limit, kind, license, signal: deadline });
+          const raw = await providers[name].search(term, { type: mediaType, page, limit, kind, license, cursor, signal: deadline });
           if (!Array.isArray(raw)) throw new Error("Invalid provider response");
           const normalized = raw.map((item) => normalizeMedia(item && { ...item, provider: name }));
           const complete = !raw.failures && normalized.every(Boolean);
           const items = normalized.filter((item) => item && (mediaType === "all" || item.type === mediaType) &&
             (!kind || item.assetKind === kind || kind === "texture" && item.assetKind === "material") &&
             (!license || (license === "other" ? !["cc0", "by"].includes(licenseCategory(item)) : licenseCategory(item) === license)));
-          return { items, complete, partial: Boolean(raw.failures), ...(raw.cached ? { cached: true } : {}) };
+          return { items, complete, partial: Boolean(raw.failures),
+            ...(raw.nextCursor ? { nextCursor: raw.nextCursor } : {}),
+            ...(raw.cached ? { cached: true } : {}) };
           };
           // Pixabay caches each actual upstream request, including split image/video pages.
           return providers[name].sourceCached ? load() : cache.getOrLoad({ provider: name, query: term,
-            type: mediaType, page, limit, kind, license }, load);
+            type: mediaType, page, limit, kind, license, cursor }, load);
         }, signal);
-        return { name, status: result.partial ? "partial" : "ok", items: result.items, ...(result.cached ? { cached: true } : {}) };
+        return { name, status: result.partial ? "partial" : "ok", items: result.items,
+          ...(result.cached ? { cached: true } : {}),
+          ...(result.nextCursor ? { nextCursor: result.nextCursor } : {}) };
       } catch {
         return { name, status: "error", items: [] };
       }
     });
     return {
       query, items: deduplicateMedia(results.flatMap((result) => result.items)),
-      providers: Object.fromEntries(results.map(({ name, status, items, cached }) =>
-        [name, { status, count: items.length, ...(cached ? { cached: true } : {}) }])),
-      pagination: { page, limit }
+      providers: Object.fromEntries(results.map(({ name, status, items, cached, nextCursor }) =>
+        [name, { status, count: items.length, ...(cached ? { cached: true } : {}),
+          ...(nextCursor ? { nextCursor } : {}) }])),
+      pagination: { page, limit,
+        ...(provider && results[0]?.nextCursor ? { nextCursor: results[0].nextCursor } : {}) }
     };
   }
   async function asset(provider, id, signal) {

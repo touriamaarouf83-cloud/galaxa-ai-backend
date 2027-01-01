@@ -9,6 +9,7 @@ const catalog = {
   zai: { fast: "glm-5.3-flash", balanced: "glm-5.4", reasoning: "glm-5.4" }
 };
 const profiles = {
+  vision: { tier: "balanced", temperature: 0.1, maxOutputTokens: 3000, responseFormat: "json" },
   youtube_titles: { tier: "fast", temperature: 0.85, maxOutputTokens: 1000 },
   youtube_hooks: { tier: "balanced", temperature: 0.85, maxOutputTokens: 1400 },
   youtube_script: { tier: "balanced", temperature: 0.75, maxOutputTokens: 6000 },

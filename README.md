@@ -83,7 +83,7 @@ Endpoint paths are relative to `baseUrl`, which defaults to `/api/studio`. These
 
 ## Editing scope
 
-The editor supports two visual tracks, two audio tracks, one text track, clip placement and trimming, split, remove, undo/redo, aspect ratios, local media, stock selection and timeline credits. It provides browser preview. Export, rendering, effects, transitions, collaborative editing, and project lists are not implemented.
+The editor supports two visual tracks, two audio tracks, one text track, clip placement and trimming, split, remove, duplicate, ripple delete, undo/redo, aspect ratios, local media, stock selection and timeline credits. It provides browser preview and WebM capture support. Server-side rendering and collaborative editing remain outside this repository.
 
 ## Stock media
 

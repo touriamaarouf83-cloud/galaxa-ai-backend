@@ -6,11 +6,13 @@
   "compatibility_flags": ["nodejs_compat"],
   "durable_objects": {
     "bindings": [
-      { "name": "AI_QUOTA", "class_name": "AIQuota" }
+      { "name": "AI_QUOTA", "class_name": "AIQuota" },
+      { "name": "KAGGLE_JOBS", "class_name": "KaggleVideoJob" }
     ]
   },
   "migrations": [
-    { "tag": "v1-ai-quota", "new_sqlite_classes": ["AIQuota"] }
+    { "tag": "v1-ai-quota", "new_sqlite_classes": ["AIQuota"] },
+    { "tag": "v2-kaggle-jobs", "new_sqlite_classes": ["KaggleVideoJob"] }
   ],
   "vars": {
     "ALLOWED_ORIGINS": "https://galaxa-creative-core.base44.app"
