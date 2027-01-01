@@ -15,7 +15,6 @@ export function discoverKeys(env, provider) {
       : null;
     return { name, index, value: value.trim(), configuredProject: configuredProject?.trim() || null };
   }).filter(Boolean);
-  const hasUnmappedGeminiKey = provider === "gemini" && entries.some((entry) => !entry.configuredProject);
   let mappings = {};
   if (typeof env.AI_KEY_GROUPS === "string" && env.AI_KEY_GROUPS.trim()) {
     try {
@@ -26,13 +25,16 @@ export function discoverKeys(env, provider) {
   return entries.map(({ configuredProject, ...entry }) => ({
     ...entry,
     quotaGroup: (() => {
-      if (provider === "gemini")
-        return hasUnmappedGeminiKey ? "project:unmapped" : `project:${configuredProject}`;
+      if (provider === "gemini") {
+        if (configuredProject) return `project:${configuredProject}`;
+        return `account:${entry.name}`;
+      }
       const providerName = provider.toUpperCase();
       const mapped = mappings[entry.name] ?? mappings[`${provider}:${entry.index}`] ?? mappings[`${provider}:${entry.name}`];
       const numbered = env[`${providerName}_QUOTA_GROUP${entry.index === 0 ? "" : entry.index}`];
-      const base = env[`${providerName}_QUOTA_GROUP`] || "shared";
-      return `account:${String(mapped ?? numbered ?? base).trim() || "shared"}`;
+      const base = env[`${providerName}_QUOTA_GROUP`];
+      const explicit = mapped ?? numbered ?? base;
+      return `account:${String(explicit?.trim?.() || explicit || entry.name).trim()}`;
     })()
   }));
 }

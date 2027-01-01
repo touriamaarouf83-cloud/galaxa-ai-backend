@@ -17,7 +17,18 @@ export function cropRect(sourceWidth, sourceHeight, ratio, mode = "center", foca
 
 export function fitOutputSize(sourceWidth, sourceHeight, width, height) {
   if (![sourceWidth, sourceHeight, width, height].every((n) => Number.isFinite(n) && n > 0)) throw new Error("Invalid dimensions");
-  return { width: Math.round(width), height: Math.round(height) };
+  const targetRatio = width / height;
+  const sourceRatio = sourceWidth / sourceHeight;
+  let outputWidth = width;
+  let outputHeight = height;
+  if (Math.abs(targetRatio - sourceRatio) > 0.0001) {
+    if (sourceRatio > targetRatio) {
+      outputHeight = Math.round(outputWidth / targetRatio);
+    } else {
+      outputWidth = Math.round(outputHeight * targetRatio);
+    }
+  }
+  return { width: Math.max(1, Math.round(outputWidth)), height: Math.max(1, Math.round(outputHeight)) };
 }
 
 export async function exportCroppedImage(blob, { ratio, mode = "center", focal, width, height, format = "image/png", quality = 0.92 } = {}) {

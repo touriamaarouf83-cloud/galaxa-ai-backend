@@ -108,7 +108,7 @@ test("AI generation normalizes provider output and applies CORS", async (t) => {
   });
 });
 
-test("AI 429 response does not retry another provider or credential", async (t) => {
+test("AI 429 response rotates to independent keys and reports shared cooldown", async (t) => {
   const env = envWithQuota({
     GROQ_API_KEY: "one", GROQ_API_KEY1: "two", GROQ_MODEL: "model",
     KILO_API_KEY: "another", KILO_MODEL: "other"
@@ -124,8 +124,8 @@ test("AI 429 response does not retry another provider or credential", async (t) 
     body: JSON.stringify({ provider: "groq", prompt: "hello" })
   }), env);
   assert.equal(response.status, 429);
-  assert.equal(calls, 1);
-  assert.equal(env.calls.filter(({ path }) => path === "cooldown").length, 1);
+  assert.equal(calls, 2);
+  assert.equal(env.calls.filter(({ path }) => path === "cooldown").length, 2);
 });
 
 test("AI quarantines invalid credentials but retries transient 5xx with bounded backoff", async (t) => {
@@ -197,4 +197,35 @@ test("Worker retains the existing media routes during the staged migration", asy
   const response = await worker.fetch(new Request("https://worker.test/api/media/providers"), {});
   assert.equal(response.status, 200);
   assert.ok((await response.json()).data.providers);
+});
+
+test("TTS returns real provider audio or a precise configuration error", async (t) => {
+  const env = envWithQuota({
+    ELEVENLABS_API_KEY: "secret",
+    ELEVENLABS_VOICE_ID: "voice-123"
+  });
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    assert.match(String(url), /^https:\/\/api\.elevenlabs\.io\/v1\/text-to-speech\/voice-123/);
+    assert.equal(init.headers["xi-api-key"], "secret");
+    return new Response(new Uint8Array(64).fill(1), {
+      status: 200,
+      headers: { "content-type": "audio/mpeg" }
+    });
+  });
+  const ok = await handleAI(new Request("https://worker.test/api/tts/synthesize", {
+    method: "POST",
+    headers: { authorization: "Bearer service-secret", "content-type": "application/json" },
+    body: JSON.stringify({ text: "مرحبا", voice: "ar-SA-ZariyahNeural" })
+  }), env);
+  assert.equal(ok.status, 200);
+  assert.equal(ok.headers.get("content-type"), "audio/mpeg");
+  assert.equal((await ok.arrayBuffer()).byteLength, 64);
+
+  const missing = await handleAI(new Request("https://worker.test/api/tts/synthesize", {
+    method: "POST",
+    headers: { authorization: "Bearer service-secret", "content-type": "application/json" },
+    body: JSON.stringify({ text: "hello", voice: "en-US-AriaNeural" })
+  }), envWithQuota());
+  assert.equal(missing.status, 503);
+  assert.equal((await missing.json()).error.code, "tts_provider_not_configured");
 });
