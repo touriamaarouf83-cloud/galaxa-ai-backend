@@ -52,3 +52,6 @@ secrets or raw upstream error bodies.
 
 See [AI API](docs/AI_API.md), [Media API](docs/MEDIA_API.md), and the
 [deployment guide](docs/DEPLOYMENT.md) for environment and binding setup.
+
+For copy-ready server relay code and the complete feature endpoint matrix,
+see [Galaxa feature handoff](docs/GALAXA_FEATURE_HANDOFF.md).

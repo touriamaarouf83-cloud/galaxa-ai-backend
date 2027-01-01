@@ -17,6 +17,7 @@ export function normalizeMedia(item) {
     previewUrl: String(item.previewUrl || ""), downloadUrl: String(item.downloadUrl || ""),
     width, height, duration: positive(item.duration), format: item.format || null,
     aspectRatio: width && height ? width / height : null, attributionText: String(item.attributionText || ""),
+    providerMetadata: item.providerMetadata && typeof item.providerMetadata === "object" ? item.providerMetadata : {},
     commercialUse: typeof item.commercialUse === "boolean" ? item.commercialUse : null,
     needsReview: item.needsReview !== false || !item.license
   };

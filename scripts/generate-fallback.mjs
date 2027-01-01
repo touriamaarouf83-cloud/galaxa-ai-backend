@@ -61,6 +61,8 @@ function toItem(page) {
   if (!allowed || !image.thumburl || !image.url) return null;
 
   const title = (page.title || "Image").replace(/^File:/, "");
+  const name = title.toLowerCase();
+  if (/\.(pdf|svg|tif|tiff|eps|djvu)$/i.test(name) || !/\.(jpe?g|png|webp|gif)$/i.test(image.url)) return null;
   const creator = (metadata.Artist?.value || "Unknown").replace(/<[^>]*>/g, " ").trim();
 
   return {

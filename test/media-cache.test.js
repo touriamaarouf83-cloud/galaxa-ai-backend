@@ -117,7 +117,7 @@ test("lock release failure cannot discard a successful response", async () => {
 });
 
 test("all providers route through the engine and failures remain isolated", async () => {
-  assert.deepEqual([...PROVIDERS].sort(), ["ambientcg", "archive", "freesound", "nasa", "nasa3d", "openverse", "pexels", "pixabay", "polyhaven", "sketchfab", "smithsonian", "wikimedia"]);
+  assert.deepEqual([...PROVIDERS].sort(), ["ambientcg", "archive", "civitai", "freesound", "nasa", "nasa3d", "openverse", "pexels", "pixabay", "polyhaven", "sketchfab", "smithsonian", "wikimedia"]);
   assert.deepEqual(Object.keys(providerConfiguration()).sort(), [...PROVIDERS].sort());
   const calls = [];
   const providers = Object.fromEntries(PROVIDERS.map(name => [name, { search: async () => {

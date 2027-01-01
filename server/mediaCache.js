@@ -6,8 +6,8 @@ const TTL = { pixabay: 86400, freesound: 600, wikimedia: 1800, nasa: 1800, archi
 const production = (env) => env.NODE_ENV === "production" || env.VERCEL === "1";
 export const normalizeCacheQuery = (q) => String(q).normalize("NFKC").trim().replace(/\s+/gu, " ").toLowerCase();
 
-export function mediaCacheKey({ provider, query, type, page, limit, kind, license, version = VERSION }) {
-  const identity = JSON.stringify([version, provider, normalizeCacheQuery(query), type, page, limit, kind || null, license || null]);
+export function mediaCacheKey({ provider, query, type, page, limit, kind, license, cursor, version = VERSION }) {
+  const identity = JSON.stringify([version, provider, normalizeCacheQuery(query), type, page, limit, kind || null, license || null, cursor || null]);
   return `galaxa:media:${version}:${createHash("sha256").update(identity).digest("hex")}`;
 }
 

@@ -76,6 +76,16 @@ export function reduceProject(project, action) {
       if (Object.keys(updated).every((key) => updated[key] === clip[key])) return project;
       return { ...project, clips: project.clips.map((item) => item.id === clip.id ? updated : item) };
     }
+    case "duplicate":
+      if (!clip || !action.newId || project.clips.some((item) => item.id === action.newId)) return project;
+      if (!canPlace(project, clip.trackId, clip.start + clip.duration, clip.duration)) return project;
+      return { ...project, clips: [...project.clips, { ...clip, id: action.newId, start: clip.start + clip.duration }] };
+    case "rippleDelete":
+      if (!clip) return project;
+      return { ...project, clips: project.clips
+        .filter((item) => item.id !== clip.id)
+        .map((item) => item.trackId === clip.trackId && item.start >= clip.start + clip.duration
+          ? { ...item, start: item.start - clip.duration } : item) };
     case "aspect":
       return ASPECTS.includes(action.value) && action.value !== project.aspect ? { ...project, aspect: action.value } : project;
     case "title":

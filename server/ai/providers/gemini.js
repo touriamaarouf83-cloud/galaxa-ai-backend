@@ -6,10 +6,16 @@ export function geminiRequest(input) {
     ? input.messages
     : [{ role: "user", content: String(input.prompt || "") }];
   const system = source.filter((message) => message.role === "system").map((message) => String(message.content || "")).join("\n");
-  const contents = source.filter((message) => message.role !== "system").map((message) => ({
-    role: message.role === "assistant" ? "model" : "user",
-    parts: [{ text: String(message.content || "") }]
-  }));
+  const contents = source.filter((message) => message.role !== "system").map((message) => {
+    const parts = [{ text: String(message.content || "") }];
+    if (message.role === "user" && Array.isArray(message.images)) {
+      for (const image of message.images) {
+        if (!image || typeof image.mimeType !== "string" || typeof image.data !== "string") continue;
+        parts.push({ inlineData: { mimeType: image.mimeType, data: image.data } });
+      }
+    }
+    return { role: message.role === "assistant" ? "model" : "user", parts };
+  });
   return {
     ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),
     contents,
