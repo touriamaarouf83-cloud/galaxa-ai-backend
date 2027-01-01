@@ -10,6 +10,9 @@ import ClipInspector from "./ClipInspector.jsx";
 import NovaPanel from "./NovaPanel.jsx";
 import ProjectMedia from "./ProjectMedia.jsx";
 import { generatePollinations } from "../services/pollinations.js";
+import { exportCroppedImage } from "./imageEditor.js";
+import { decodeAudioFile, segmentsToSrt, segmentsToVtt } from "./stt.js";
+import { exportCanvasWebm } from "./exportWebm.js";
 import "./studio.css";
 
 const makeId = () => globalThis.crypto.randomUUID();
@@ -34,6 +37,20 @@ export default function StudioApp({ services: overrides }) {
   const [photoPrompt, setPhotoPrompt] = useState("");
   const [photoUrl, setPhotoUrl] = useState("");
   const [photoBusy, setPhotoBusy] = useState(false);
+  const [photoRatio, setPhotoRatio] = useState("16:9");
+  const [photoBlob, setPhotoBlob] = useState(null);
+  const [visionBusy, setVisionBusy] = useState(false);
+  const [visionResult, setVisionResult] = useState(null);
+  const [ttsText, setTtsText] = useState("");
+  const [ttsBusy, setTtsBusy] = useState(false);
+  const [ttsUrl, setTtsUrl] = useState("");
+  const [sttBusy, setSttBusy] = useState(false);
+  const [sttProgress, setSttProgress] = useState("");
+  const [segments, setSegments] = useState([]);
+  const [exportBusy, setExportBusy] = useState(false);
+  const [videoPrompt, setVideoPrompt] = useState("");
+  const [videoJob, setVideoJob] = useState(null);
+  const [videoBusy, setVideoBusy] = useState(false);
   const saveQueue = useRef(Promise.resolve());
   const { project, selectedId } = editor;
   const selected = project.clips.find((clip) => clip.id === selectedId);
@@ -116,17 +133,151 @@ export default function StudioApp({ services: overrides }) {
     setPhotoBusy(true);
     setNotice("");
     try {
-      const result = await generatePollinations(photoPrompt, {
-        width: project.aspect === "9:16" ? 720 : 1280,
-        height: project.aspect === "9:16" ? 1280 : project.aspect === "1:1" ? 1024 : 720
-      });
+      const dimensions = photoRatio === "9:16" ? [720, 1280] :
+        photoRatio === "1:1" ? [1024, 1024] : [1280, 720];
+      const result = await generatePollinations(photoPrompt, { width: dimensions[0], height: dimensions[1] });
       if (photoUrl) URL.revokeObjectURL(photoUrl);
+      setPhotoBlob(result.blob);
       setPhotoUrl(URL.createObjectURL(result.blob));
     } catch (error) {
       setNotice(error?.message === "pollinations_rate_limit"
         ? "تم تجاوز حد Pollinations مؤقتاً. انتظر لحظة ثم أعد المحاولة."
         : "تعذر إنشاء الصورة مباشرة. يمكن معاودة المحاولة لاحقاً.");
     } finally { setPhotoBusy(false); }
+  }
+
+  async function addGeneratedPhoto() {
+    if (!photoBlob) return;
+    const id = makeId();
+    await services.putMedia(id, photoBlob);
+    const ratio = photoRatio === "9:16" ? "9:16" : photoRatio === "1:1" ? "1:1" : "16:9";
+    insertAsset({ id, type: "image", title: `Pollinations - ${photoPrompt.trim()}`, duration: 5,
+      storage: "local", width: ratio === "9:16" ? 720 : ratio === "1:1" ? 1024 : 1280,
+      height: ratio === "9:16" ? 1280 : ratio === "1:1" ? 1024 : 720,
+      metadata: { provider: "Pollinations", prompt: photoPrompt.trim(), license: "User-generated" } });
+  }
+
+  function downloadPhoto() {
+    if (!photoUrl || !photoBlob) return;
+    const dimensions = photoRatio === "9:16" ? [720, 1280] :
+      photoRatio === "1:1" ? [1024, 1024] : [1280, 720];
+    exportCroppedImage(photoBlob, { ratio: dimensions[0] / dimensions[1], width: dimensions[0], height: dimensions[1] })
+      .then((blob) => {
+        const link = document.createElement("a");
+        link.href = URL.createObjectURL(blob);
+        link.download = `galaxa-${Date.now()}.${blob.type === "image/jpeg" ? "jpg" : "png"}`;
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      }).catch(() => setNotice("تعذر تصدير الصورة."));
+  }
+
+  async function analyzeImage(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    if (!["image/jpeg", "image/png", "image/webp", "image/gif"].includes(file.type)) {
+      setNotice("صيغة الصورة غير مدعومة للتحليل.");
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setNotice("الصورة أكبر من الحد المسموح 20 ميجابايت.");
+      return;
+    }
+    setVisionBusy(true);
+    setVisionResult(null);
+    try {
+      const data = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result).split(",")[1]);
+        reader.onerror = () => reject(new Error("image_read_failed"));
+        reader.readAsDataURL(file);
+      });
+      const response = await fetch("/api/vision/analyze", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ image: { mimeType: file.type, data }, prompt: "Describe this image and extract any visible text." })
+      });
+      if (!response.ok) throw new Error(`vision_${response.status}`);
+      setVisionResult((await response.json()).data);
+    } catch (error) {
+      setNotice(error?.message === "vision_401" ? "التحليل يتطلب إعداد مصادقة Base44 والخادم." : "تعذر تحليل الصورة.");
+    } finally { setVisionBusy(false); }
+  }
+
+  async function synthesizeSpeech() {
+    if (!ttsText.trim() || ttsBusy) return;
+    setTtsBusy(true);
+    setNotice("");
+    try {
+      const response = await fetch("/api/tts/synthesize", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ text: ttsText, voice: "ar-SA-ZariyahNeural", rate: 0, pitch: 0, volume: 100 })
+      });
+      if (!response.ok) throw new Error("tts_failed");
+      const blob = await response.blob();
+      if (!blob.size) throw new Error("tts_empty");
+      if (ttsUrl) URL.revokeObjectURL(ttsUrl);
+      setTtsUrl(URL.createObjectURL(blob));
+    } catch (error) {
+      setNotice(error?.message === "tts_failed" ? "مزود تحويل النص إلى كلام غير متاح حالياً." : "تعذر إنشاء الصوت.");
+    } finally { setTtsBusy(false); }
+  }
+
+  async function transcribeFile(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file || sttBusy) return;
+    if (file.size > 500 * 1024 * 1024) {
+      setNotice("الملف أكبر من الحد الآمن للتفريغ المحلي 500 ميجابايت.");
+      return;
+    }
+    setSttBusy(true);
+    setSegments([]);
+    setSttProgress("قراءة ومعالجة الصوت…");
+    let worker;
+    try {
+      const audio = await decodeAudioFile(file);
+      worker = new Worker(new URL("./whisper.worker.js", import.meta.url), { type: "module" });
+      await new Promise((resolve, reject) => {
+        const id = makeId();
+        worker.onmessage = (message) => {
+          if (message.data.id !== id) return;
+          if (message.data.type === "loaded") resolve();
+          if (message.data.type === "progress") setSttProgress(`تحميل النموذج ${Math.round(message.data.progress || 0)}%`);
+          if (message.data.type === "error") reject(new Error(message.data.error));
+        };
+        worker.postMessage({ id, type: "load", data: { model: "auto" } });
+      });
+      const transcribed = await new Promise((resolve, reject) => {
+        const id = makeId();
+        worker.onmessage = (message) => {
+          if (message.data.id !== id) return;
+          if (message.data.type === "result") resolve(message.data.segments);
+          if (message.data.type === "progress") setSttProgress(`تفريغ الصوت ${Math.round(message.data.progress || 0)}%`);
+          if (message.data.type === "error") reject(new Error(message.data.error));
+        };
+        worker.postMessage({ id, type: "transcribe", data: { audio, language: null } }, [audio.buffer]);
+      });
+      setSegments(transcribed);
+      setSttProgress(transcribed.length ? `اكتمل التفريغ — ${transcribed.length} مقاطع` : "لم تُكتشف مقاطع نصية.");
+    } catch (error) {
+      setNotice(error?.message?.includes("decode")
+        ? "تعذر استخراج الصوت. جرّب ملفاً بدعم متصفح أو صيغة MP3/WAV/M4A."
+        : "تعذر تشغيل التفريغ المحلي.");
+      setSttProgress("");
+    } finally {
+      worker?.terminate();
+      setSttBusy(false);
+    }
+  }
+
+  function insertSubtitleSegments() {
+    if (!segments.length) return;
+    for (const segment of segments) {
+      dispatch({ type: "insert", id: makeId(), text: segment.text, trackId: "text-1",
+        start: segment.start, duration: Math.max(0.1, segment.end - segment.start) }, true);
+    }
   }
 
   function insertAsset(asset, trackId, start) {
@@ -176,6 +327,88 @@ export default function StudioApp({ services: overrides }) {
   function split() {
     dispatch({ type: "split", id: selectedId, time: playheadRef.current, newId: makeId() }, true);
   }
+  async function submitVideoJob() {
+    if (!videoPrompt.trim() || videoBusy) return;
+    setVideoBusy(true);
+    setNotice("");
+    try {
+      const requestId = makeId();
+      const response = await fetch("/api/video/jobs", {
+        method: "POST",
+        headers: { "content-type": "application/json", "x-request-id": requestId },
+        body: JSON.stringify({ prompt: videoPrompt.trim(), requestId })
+      });
+      if (!response.ok) throw new Error(`video_${response.status}`);
+      setVideoJob((await response.json()).data);
+    } catch (error) {
+      setNotice(error?.message === "video_503"
+        ? "خدمة Kaggle غير مهيأة: يلزم KAGGLE_USERNAME وKAGGLE_KEY وKAGGLE_KERNEL_SLUG."
+        : "تعذر إرسال مهمة إنشاء الفيديو.");
+    } finally { setVideoBusy(false); }
+  }
+  async function exportProject() {
+    if (!duration || exportBusy) return;
+    setExportBusy(true);
+    setNotice("");
+    try {
+      const [width, height] = project.aspect === "9:16" ? [720, 1280] :
+        project.aspect === "1:1" ? [1024, 1024] : [1280, 720];
+      const canvas = document.createElement("canvas");
+      canvas.width = width;
+      canvas.height = height;
+      const context = canvas.getContext("2d");
+      if (!context) throw new Error("canvas_unavailable");
+      const imageCache = new Map();
+      await Promise.all(project.assets.filter((asset) => asset.type === "image").map(async (asset) => {
+        const url = asset.storage === "local" ? urls[asset.id] : asset.url;
+        if (!url) return;
+        const image = new Image();
+        await new Promise((resolve, reject) => {
+          image.onload = () => resolve();
+          image.onerror = () => reject(new Error("export_image_failed"));
+          image.src = url;
+        });
+        imageCache.set(asset.id, image);
+      }));
+      let frameTime = 0;
+      const frame = () => {
+        context.fillStyle = "#09090e";
+        context.fillRect(0, 0, width, height);
+        for (const clip of project.clips) {
+          if (frameTime < clip.start || frameTime >= clip.start + clip.duration) continue;
+          const asset = project.assets.find((item) => item.id === clip.assetId);
+          if (clip.text != null) {
+            context.fillStyle = "#ffffff";
+            context.font = "bold 48px system-ui";
+            context.textAlign = "center";
+            context.fillText(clip.text, width / 2, height / 2);
+            continue;
+          }
+          if (!asset || asset.type !== "image") continue;
+          const image = imageCache.get(asset.id);
+          if (image) context.drawImage(image, 0, 0, width, height);
+        }
+      };
+      const interval = setInterval(() => { frameTime += 1 / 30; frame(); }, 1000 / 30);
+      let blob;
+      try {
+        blob = await exportCanvasWebm(canvas, { durationMs: Math.ceil(duration * 1000), frameRate: 30 });
+      } finally {
+        clearInterval(interval);
+      }
+      if (!blob.size) throw new Error("empty_export");
+      const link = document.createElement("a");
+      link.href = URL.createObjectURL(blob);
+      link.download = `${project.title || "galaxa"}.webm`;
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+      setNotice("تم إنشاء ملف WebM من الخط الزمني.");
+    } catch (error) {
+      setNotice(error?.message === "WebM capture is not supported"
+        ? "متصفحك لا يدعم تصدير WebM."
+        : "تعذر تصدير الخط الزمني.");
+    } finally { setExportBusy(false); }
+  }
   if (!loaded) return <main className="studio-app" dir="rtl" lang="ar" role="status">
     {loadError ? "تعذر تحميل المشروع المحفوظ. أعد تحميل الصفحة قبل تعديل المشروع." : "جارٍ تحميل المشروع…"}
   </main>;
@@ -203,15 +436,71 @@ export default function StudioApp({ services: overrides }) {
       <div className="studio-panel-heading"><h2>إنشاء وتحرير الصورة</h2></div>
       <form className="studio-text-form" onSubmit={(event) => { event.preventDefault(); generatePhoto(); }}>
         <input value={photoPrompt} onChange={(event) => setPhotoPrompt(event.target.value)} placeholder="اكتب وصف الصورة" aria-label="وصف الصورة" />
+        <select value={photoRatio} onChange={(event) => setPhotoRatio(event.target.value)} aria-label="نسبة الصورة">
+          <option value="16:9">16:9 — أفقي</option>
+          <option value="9:16">9:16 — عمودي</option>
+          <option value="1:1">1:1 — مربع</option>
+        </select>
         <button disabled={photoBusy || !photoPrompt.trim()}>{photoBusy ? "جارٍ الإنشاء…" : "إنشاء مجانية"}</button>
       </form>
-      {photoUrl && <img className="photo-preview" src={photoUrl} alt="معاينة الصورة المنشأة" />}
+      {photoUrl && <div className="photo-result">
+        <img className="photo-preview" src={photoUrl} alt="معاينة الصورة المنشأة" />
+        <div className="studio-actions">
+          <button type="button" onClick={downloadPhoto}>تنزيل الصورة</button>
+          <button type="button" onClick={addGeneratedPhoto}>إضافة إلى أصول المشروع</button>
+        </div>
+      </div>}
+      <div className="studio-text-form">
+        <label className="studio-file">تحليل صورة بالذكاء الاصطناعي
+          <input type="file" accept="image/jpeg,image/png,image/webp,image/gif" disabled={visionBusy} onChange={analyzeImage} />
+        </label>
+      </div>
+      {visionBusy && <p role="status">جارٍ تحليل الصورة…</p>}
+      {visionResult && <div className="vision-result">
+        <p><strong>الوصف:</strong> {visionResult.description}</p>
+        {visionResult.visibleText && <p><strong>النص الظاهر:</strong> {visionResult.visibleText}</p>}
+        {visionResult.suggestedPrompt && <p><strong>Prompt مقترح:</strong> {visionResult.suggestedPrompt}</p>}
+        {!!visionResult.tags?.length && <p><strong>الوسوم:</strong> {visionResult.tags.join("، ")}</p>}
+        {visionResult.suggestedPrompt && <button type="button" onClick={() => setPhotoPrompt(visionResult.suggestedPrompt)}>إعادة الاستخدام كـ Prompt</button>}
+      </div>}
     </section>}
     {studioTab === "Audio" && <section className="studio-panel" dir="rtl">
-      <h2>استوديو الصوت</h2><p>استيراد الصوت، تحويل النص إلى كلام، والتفريغ المحلي متاحان من مكتبة الأدوات.</p>
+      <div className="studio-panel-heading"><h2>استوديو الصوت</h2></div>
+      <div className="studio-text-form">
+        <textarea value={ttsText} onChange={(event) => setTtsText(event.target.value)} placeholder="اكتب النص لتحويله إلى كلام" aria-label="نص التحويل إلى كلام" />
+        <button type="button" disabled={ttsBusy || !ttsText.trim()} onClick={synthesizeSpeech}>{ttsBusy ? "جارٍ الإنشاء…" : "إنشاء صوت"}</button>
+      </div>
+      {ttsUrl && <audio controls src={ttsUrl} preload="metadata" />}
+      <div className="studio-text-form">
+        <label className="studio-file">تفريغ صوت أو فيديو محلياً
+          <input type="file" accept="audio/*,video/mp4,video/webm,video/quicktime" disabled={sttBusy} onChange={transcribeFile} />
+        </label>
+      </div>
+      {sttBusy && <p role="status">{sttProgress}</p>}
+      {!!segments.length && <div className="subtitle-result">
+        <button type="button" onClick={() => navigator.clipboard?.writeText(segments.map((segment) => segment.text).join("\n"))}>نسخ النص</button>
+        <button type="button" onClick={() => {
+          const blob = new Blob([segmentsToSrt(segments)], { type: "application/x-subrip" });
+          const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = "captions.srt"; link.click();
+        }}>تنزيل SRT</button>
+        <button type="button" onClick={() => {
+          const blob = new Blob([segmentsToVtt(segments)], { type: "text/vtt" });
+          const link = document.createElement("a"); link.href = URL.createObjectURL(blob); link.download = "captions.vtt"; link.click();
+        }}>تنزيل VTT</button>
+        <button type="button" onClick={insertSubtitleSegments}>إضافة إلى الخط الزمني</button>
+        <ol>{segments.map((segment, index) => <li key={index}>{segment.start.toFixed(2)}–{segment.end.toFixed(2)}: {segment.text}</li>)}</ol>
+      </div>}
     </section>}
     {studioTab === "3D" && <section className="studio-panel" dir="rtl">
       <h2>استوديو 3D</h2><p>ابحث في مكتبة Poly Haven وambientCG وSketchfab وSmithsonian وNASA. التفصيل والترخيص محفوظان قبل الاستيراد.</p>
+    </section>}
+    {studioTab === "Video" && <section className="studio-panel" dir="rtl">
+      <div className="studio-panel-heading"><h2>إنشاء الفيديو عبر Kaggle</h2></div>
+      <form className="studio-text-form" onSubmit={(event) => { event.preventDefault(); submitVideoJob(); }}>
+        <input value={videoPrompt} onChange={(event) => setVideoPrompt(event.target.value)} placeholder="اكتب وصف الفيديو" aria-label="وصف الفيديو" />
+        <button disabled={videoBusy || !videoPrompt.trim()}>{videoBusy ? "جارٍ الإرسال…" : "إرسال مهمة"}</button>
+      </form>
+      {videoJob && <p role="status">المهمة {videoJob.id}: {videoJob.state}</p>}
     </section>}
     <div className="studio-workspace">
       <section className="studio-panel studio-canvas">
@@ -259,6 +548,9 @@ export default function StudioApp({ services: overrides }) {
       </form>
       <button onClick={() => setCredits(!credits)}>{credits ? "إخفاء نسب المصادر" : "عرض نسب المصادر"}</button>
       {credits && <pre className="studio-credits" dir="auto">{buildYouTubeCredits(project.clips.map((clip) => project.assets.find((asset) => asset.id === clip.assetId)).filter((asset) => asset?.storage === "remote")) || "لا توجد مصادر خارجية مستخدمة."}</pre>}
+      <button type="button" disabled={!duration || exportBusy} onClick={exportProject}>
+        {exportBusy ? "جارٍ تصدير WebM…" : "تصدير الخط الزمني كـ WebM"}
+      </button>
     </section>
   </main>;
 }

@@ -8,6 +8,7 @@ export function chooseWhisperModel({ webGpu = detectWebGpu(), memoryOk = true } 
 
 export async function decodeAudioFile(file) {
   if (!file || typeof file.arrayBuffer !== "function") throw new Error("Audio file is required");
+  if (file.size > 500 * 1024 * 1024) throw new Error("STT file exceeds 500 MB");
   const context = new AudioContext();
   try {
     const buffer = await context.decodeAudioData(await file.arrayBuffer());

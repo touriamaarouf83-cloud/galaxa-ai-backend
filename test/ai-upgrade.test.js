@@ -25,14 +25,15 @@ function binding() {
     }};
   }}};
 }
-const env = () => ({ ...binding(), GALAXA_API_SECRET: "test", GROQ_API_KEY: "one", GROQ_API_KEY2: "two", ZAI_API_KEY: "z" });
+const env = () => ({ ...binding(), GALAXA_API_SECRET: "test", GROQ_API_KEY: "one", GROQ_API_KEY2: "two",
+  GROQ_QUOTA_GROUP: "shared", ZAI_API_KEY: "z" });
 const request = (body, id) => new Request("https://worker.test/api/ai/generate", {
   method: "POST", headers: { authorization: "Bearer test", ...(id ? { "x-request-id": id } : {}) }, body: JSON.stringify(body)
 });
-test("all numbered keys are discovered and shared accounts rotate atomically", async () => {
+test("all numbered keys are discovered and independent accounts rotate atomically", async () => {
   const keys = discoverKeys({ GROQ_API_KEY: "a", GROQ_API_KEY2: "b", GROQ_API_KEY21: "c", GROQ_API_KEY01: "bad" }, "groq");
   assert.deepEqual(keys.map(k => k.index), [0,2,21]);
-  assert.equal(new Set(keys.map(k => k.quotaGroup)).size, 1);
+  assert.equal(new Set(keys.map(k => k.quotaGroup)).size, 3);
   const q = new AIQuota(state());
   const post = (op, body) => q.fetch(new Request("https://quota/" + op, { method: "POST", body: JSON.stringify(body) }));
   const reserve = () => post("reserve", { keys, reservationId: crypto.randomUUID(), reservedTokens: 10, dailyRequestLimit: 4 });

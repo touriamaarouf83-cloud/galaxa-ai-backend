@@ -6,6 +6,7 @@ import { validateModelRequest } from "./modelCatalog.js";
 import { requestOperation, completionStream } from "./requestIdempotency.js";
 import { validateVisionInput, normalizeVisionResult } from "./vision.js";
 import { validateTtsInput, TTS_VOICES } from "./tts.js";
+import { fetchWithTimeout } from "./providers/shared.js";
 
 const LIMIT = 256_000;
 const jsonError = (code, status, headers = {}) => Response.json(
@@ -59,7 +60,50 @@ export async function handleAI(request, env) {
     try { parsedTts = JSON.parse(await request.text()); } catch { parsedTts = null; }
     const tts = validateTtsInput(parsedTts);
     if (!tts) return jsonError("invalid_request", 400, { "x-request-id": id });
-    return jsonError("tts_not_implemented", 501, { "x-request-id": id });
+    if (!env.ELEVENLABS_API_KEY?.trim()) return jsonError("tts_provider_not_configured", 503, { "x-request-id": id });
+    const voiceId = env.ELEVENLABS_VOICE_ID?.trim();
+    if (!voiceId) return jsonError("tts_voice_not_configured", 503, { "x-request-id": id });
+    try {
+      const controller = new AbortController();
+      const upstream = await fetchWithTimeout(
+        `https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(voiceId)}?output_format=mp3_44100_128`,
+        {
+          method: "POST",
+          signal: controller.signal,
+          headers: {
+            "accept": "audio/mpeg",
+            "content-type": "application/json",
+            "xi-api-key": env.ELEVENLABS_API_KEY.trim()
+          },
+          body: JSON.stringify({
+            text: tts.text,
+            voice_settings: {
+              stability: 0.5,
+              similarity_boost: 0.75,
+              style: 0,
+              speed: Math.max(0.7, Math.min(1.2, 1 + tts.rate / 100)),
+              use_speaker_boost: true
+            }
+          })
+        },
+        Number(env.TTS_TIMEOUT_MS || 45000)
+      );
+      if (!upstream.ok) {
+        const status = upstream.status === 401 || upstream.status === 403 ? 502 :
+          upstream.status === 429 ? 429 : upstream.status >= 500 ? 502 : 400;
+        return jsonError(upstream.status === 429 ? "provider_rate_limited" : "tts_provider_failed", status, { "x-request-id": id });
+      }
+      const audio = await upstream.arrayBuffer();
+      if (audio.byteLength < 32) return jsonError("tts_empty_response", 502, { "x-request-id": id });
+      return new Response(audio, {
+        status: 200,
+        headers: { ...headers, "content-type": upstream.headers.get("content-type") || "audio/mpeg", "cache-control": "no-store" }
+      });
+    } catch (error) {
+      if (error?.name === "AbortError" || error?.name === "TimeoutError")
+        return jsonError("tts_provider_timeout", 504, { "x-request-id": id });
+      return jsonError("tts_provider_failed", 502, { "x-request-id": id });
+    }
   }
   if (url.pathname === "/api/vision/analyze" && request.method === "POST") {
     if (!authorized(request, env)) return jsonError("unauthorized", 401, { "x-request-id": id });

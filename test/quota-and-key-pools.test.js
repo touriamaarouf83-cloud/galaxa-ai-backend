@@ -29,7 +29,7 @@ test("Freesound uses only its authorized base key and requires production approv
   assert.equal(discoverFreesoundKey({ FREESOUND_API_KEY1: "suffix-only" }), null);
 });
 
-test("AI key discovery groups Gemini keys by project and groups unmapped keys together", () => {
+test("AI key discovery groups Gemini keys by known project and keeps unmapped keys independent", () => {
   const env = {
     GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b", GEMINI_API_KEY2: "c",
     GEMINI_PROJECT_ID: "project-a", GEMINI_PROJECT_ID1: "project-a"
@@ -37,7 +37,7 @@ test("AI key discovery groups Gemini keys by project and groups unmapped keys to
   const keys = discoverKeys(env, "gemini");
   assert.equal(keys.length, 3);
   assert.equal(keys[0].quotaGroup, keys[1].quotaGroup);
-  assert.equal(keys[1].quotaGroup, keys[2].quotaGroup);
+  assert.notEqual(keys[1].quotaGroup, keys[2].quotaGroup);
   const fullyMapped = discoverKeys({
     GEMINI_API_KEY: "a", GEMINI_API_KEY1: "b",
     GEMINI_PROJECT_ID: "project-a", GEMINI_PROJECT_ID1: "project-b"

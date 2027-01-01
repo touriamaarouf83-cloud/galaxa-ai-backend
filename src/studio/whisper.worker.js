@@ -1,21 +1,54 @@
 let transcriber = null;
+let cancelled = false;
 
-async function loadModel(model) {
+async function loadModel(requestedModel) {
   const { pipeline, env } = await import("@huggingface/transformers");
   env.allowLocalModels = true;
-  transcriber = await pipeline("automatic-speech-recognition", model, {
-    device: globalThis.navigator?.gpu ? "webgpu" : "wasm",
-    dtype: globalThis.navigator?.gpu ? "q4" : "q8"
-  });
-  return transcriber;
+  env.allowRemoteModels = true;
+  const wantsWebGpu = requestedModel === "auto" && Boolean(globalThis.navigator?.gpu);
+  const candidates = wantsWebGpu
+    ? ["onnx-community/whisper-small", "onnx-community/whisper-base"]
+    : [requestedModel !== "auto" ? requestedModel : "onnx-community/whisper-base"];
+  let lastError = null;
+  for (const model of candidates) {
+    try {
+      transcriber = await pipeline("automatic-speech-recognition", model, {
+        device: wantsWebGpu && model === "onnx-community/whisper-small" ? "webgpu" : "wasm",
+        dtype: wantsWebGpu && model === "onnx-community/whisper-small" ? "q4" : "q8",
+        progress_callback: (progress) => {
+          if (progress && typeof progress.progress === "number")
+            self.postMessage({ type: "progress", progress: progress.progress });
+        }
+      });
+      return { model, device: wantsWebGpu && model === "onnx-community/whisper-small" ? "webgpu" : "wasm" };
+    } catch (error) {
+      lastError = error;
+      transcriber = null;
+      if (cancelled) throw error;
+    }
+  }
+  throw lastError || new Error("Whisper model initialization failed");
 }
 
 self.onmessage = async (event) => {
   const { id, type, data } = event.data || {};
   try {
     if (type === "load") {
-      await loadModel(data.model);
-      self.postMessage({ id, type: "loaded" });
+      cancelled = false;
+      const loaded = await loadModel(data.model);
+      self.postMessage({ id, type: "loaded", data: loaded });
+      return;
+    }
+    if (type === "cancel") {
+      cancelled = true;
+      transcriber = null;
+      self.postMessage({ id, type: "cancelled" });
+      return;
+    }
+    if (type === "dispose") {
+      if (typeof transcriber?.dispose === "function") await transcriber.dispose();
+      transcriber = null;
+      self.postMessage({ id, type: "disposed" });
       return;
     }
     if (type === "transcribe") {
